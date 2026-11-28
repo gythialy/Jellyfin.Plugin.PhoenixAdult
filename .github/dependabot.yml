@@ -4,6 +4,12 @@ updates:
     directory: "/"
     schedule:
       interval: "daily"
+    ignore:
+      # Provided by Jellyfin's .NET shared framework; version bumps break assembly loading.
+      - dependency-name: "Microsoft.Extensions.*"
+      - dependency-name: "Microsoft.AspNetCore.*"
+      - dependency-name: "Microsoft.NETCore.*"
+      - dependency-name: "System.*"
   - package-ecosystem: "github-actions"
     # Workflow files stored in the
     # default location of `.github/workflows`
