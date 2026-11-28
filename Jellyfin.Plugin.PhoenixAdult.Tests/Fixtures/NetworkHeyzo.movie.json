@@ -1,0 +1,38 @@
+{
+  "movie_seq": 841,
+  "movie_id": "0841",
+  "name": "Synthetic Archive Entry",
+  "monthly_start_date": "2024-04-05",
+  "isBonus": false,
+  "isLimited": false,
+  "detail": {
+    "memo": "  Synthetic first line.\r\nSecond line.  ",
+    "rv_score": 4.5
+  },
+  "actors": [
+    { "actor_name": "Synthetic Actor One" },
+    { "actor_name": "   " },
+    { "actor_name": "Synthetic Actor Two" }
+  ],
+  "categories": [
+    { "category_name": "Synthetic Internal Flag", "LEVEL": 3 },
+    { "category_name": "Synthetic Series", "LEVEL": 10 },
+    { "category_name": "Synthetic Category", "LEVEL": 1 },
+    { "category_name": "Synthetic Category", "LEVEL": 1 }
+  ],
+  "attributes": [
+    {
+      "attribute_id": 1,
+      "attribute_value": "synthetic-tag shared-tag synthetic-tag"
+    },
+    {
+      "attribute_id": 19,
+      "attribute_value": "{\"full\":\"01:02:03\"}"
+    }
+  ],
+  "download": {
+    "whole": [
+      { "duration": "02:00:00" }
+    ]
+  }
+}
