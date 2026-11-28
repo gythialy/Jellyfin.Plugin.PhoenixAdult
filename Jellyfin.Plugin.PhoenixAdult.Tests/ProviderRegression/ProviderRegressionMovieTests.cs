@@ -58,13 +58,16 @@ public class ProviderRegressionMovieTests
                     $"{c.Id}: 缺演员 '{actor}'，实际 [{string.Join(", ", meta.People.Select(p => p.Name))}]");
             }
 
-            // The dialog renders Name and ProductionYear, so the search name carries a date prefix
-            // while Apply must keep the site title.
+            // Search result titles must not carry a date prefix; the date is assigned to PremiereDate
+            // (falling back to the query date when the site API returns none), while Apply keeps
+            // the site title.
             var firstResult = result.SearchResults.FirstOrDefault();
             if (firstResult?.PremiereDate is not null && !string.IsNullOrEmpty(firstResult.Name))
             {
                 var prefix = firstResult.PremiereDate.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + " · ";
-                Assert.StartsWith(prefix, firstResult.Name, StringComparison.Ordinal);
+                Assert.False(
+                    firstResult.Name.StartsWith(prefix, StringComparison.Ordinal),
+                    $"{c.Id}: 搜索结果标题仍带日期前缀 '{firstResult.Name}'");
                 Assert.False(
                     title.StartsWith(prefix, StringComparison.Ordinal),
                     $"{c.Id}: 日期前缀泄漏进条目标题 '{title}'");

@@ -161,7 +161,6 @@ namespace PhoenixAdult.Providers
                         AddSourcePrefix(result);
                     }
 
-                    AddDatePrefix(result);
                     return result;
                 }
             }
@@ -201,6 +200,11 @@ namespace PhoenixAdult.Providers
                     {
                         scene.ProviderIds[this.Name] = $"{site.siteNum[0]}#{site.siteNum[1]}#" + scene.ProviderIds[this.Name];
                         scene.Name = scene.Name.Trim();
+                        if (!scene.PremiereDate.HasValue && searchDateObj.HasValue)
+                        {
+                            scene.PremiereDate = searchDateObj;
+                        }
+
                         if (scene.PremiereDate.HasValue)
                         {
                             scene.ProductionYear = scene.PremiereDate.Value.Year;
@@ -230,8 +234,6 @@ namespace PhoenixAdult.Providers
                 {
                     AddSourcePrefix(result);
                 }
-
-                AddDatePrefix(result);
             }
             else
             {
@@ -460,28 +462,6 @@ namespace PhoenixAdult.Providers
             }
         }
 
-        internal static void AddDatePrefix(IList<RemoteSearchResult> results)
-        {
-            if (results == null)
-            {
-                return;
-            }
-
-            foreach (var scene in results)
-            {
-                if (scene == null || !scene.PremiereDate.HasValue || string.IsNullOrWhiteSpace(scene.Name))
-                {
-                    continue;
-                }
-
-                var datePrefix = scene.PremiereDate.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + " · ";
-                if (!scene.Name.StartsWith(datePrefix, StringComparison.Ordinal))
-                {
-                    scene.Name = datePrefix + scene.Name;
-                }
-            }
-        }
-
         /// <summary>
         /// Fetch a Primary image for dialog results that have none.
         /// </summary>
@@ -605,6 +585,11 @@ namespace PhoenixAdult.Providers
                         }
 
                         scene.Name = (scene.Name ?? string.Empty).Trim();
+                        if (!scene.PremiereDate.HasValue && searchDate.HasValue)
+                        {
+                            scene.PremiereDate = searchDate;
+                        }
+
                         if (scene.PremiereDate.HasValue)
                         {
                             scene.ProductionYear = scene.PremiereDate.Value.Year;
