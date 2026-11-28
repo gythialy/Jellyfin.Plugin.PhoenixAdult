@@ -3,23 +3,52 @@ name: CI
 on:
   pull_request:
     branches: [master, main]
+    paths-ignore:
+      - "docs/**"
+      - "LICENSE*"
+      - ".github/ISSUE_TEMPLATE/**"
   push:
     branches: [master, main]
     paths:
       - "Jellyfin.Plugin.PhoenixAdult/**"
       - "Jellyfin.Plugin.PhoenixAdult.Tests/**"
       - "data/**"
-      - ".github/workflows/ci.yml"
+      - ".github/workflows/**"
+      - ".yamllint.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
 
 jobs:
+  yamllint:
+    name: YAML lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Setup Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Install yamllint
+        run: python -m pip install yamllint==1.37.1
+
+      - name: Lint YAML
+        run: yamllint --strict --format github .
+
   test:
     name: Build & offline tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@v6
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73  # v6.1.0
         with:
           dotnet-version: "10.0.x"
 
@@ -30,7 +59,9 @@ jobs:
         run: dotnet build Jellyfin.Plugin.PhoenixAdult/PhoenixAdult.csproj -c Release.Emby --nologo
 
       - name: Run offline tests
-        run: dotnet test Jellyfin.Plugin.PhoenixAdult.Tests/Jellyfin.Plugin.PhoenixAdult.Tests.csproj -c Release --nologo --filter "Category!=Online"
+        run: |
+          dotnet test Jellyfin.Plugin.PhoenixAdult.Tests/Jellyfin.Plugin.PhoenixAdult.Tests.csproj -c Release --nologo \
+            --filter "Category!=Online"
 
   online-smoke:
     name: Online smoke (best effort, manual)
@@ -40,21 +71,24 @@ jobs:
     continue-on-error: true
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@v6
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73  # v6.1.0
         with:
           dotnet-version: "10.0.x"
 
       - name: Run provider unified regression (online, best effort)
-        run: dotnet test Jellyfin.Plugin.PhoenixAdult.Tests/Jellyfin.Plugin.PhoenixAdult.Tests.csproj -c Release --nologo --filter "Category=Online&FullyQualifiedName~ProviderRegression" --blame-hang-timeout 30m
+        run: |
+          dotnet test Jellyfin.Plugin.PhoenixAdult.Tests/Jellyfin.Plugin.PhoenixAdult.Tests.csproj -c Release --nologo \
+            --filter "Category=Online&FullyQualifiedName~ProviderRegression" \
+            --blame-hang-timeout 30m
         env:
           DOTNET_CLI_TELEMETRY_OPTOUT: "1"
           DOTNET_NOLOGO: "1"
       - name: Upload probe report
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: online-probe-report
           path: Jellyfin.Plugin.PhoenixAdult.Tests/bin/Release/net10.0/*report*.txt
