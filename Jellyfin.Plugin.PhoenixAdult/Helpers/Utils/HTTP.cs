@@ -109,8 +109,20 @@ namespace PhoenixAdult.Helpers.Utils
         public static Task<HTTPResponse> Request(string url, HttpMethod method, CancellationToken cancellationToken, IDictionary<string, string> headers = null, IDictionary<string, string> cookies = null, params HttpStatusCode[] additionalSuccessStatusCodes)
             => Request(url, method, null, headers, cookies, cancellationToken, additionalSuccessStatusCodes);
 
-        public static Task<HTTPResponse> Request(string url, CancellationToken cancellationToken, IDictionary<string, string> headers = null, IDictionary<string, string> cookies = null, params HttpStatusCode[] additionalSuccessStatusCodes)
-            => Request(url, null, null, headers, cookies, cancellationToken, additionalSuccessStatusCodes);
+        public static Task<HTTPResponse> Request(string url, CancellationToken cancellationToken, IDictionary<string, string> headers = null, IDictionary<string, string> cookies = null, long? maxResponseBytes = null)
+            => RequestCore(
+                url,
+                null,
+                null,
+                headers,
+                cookies,
+                cancellationToken,
+                Http,
+                new RequestOptions { MaxResponseBytes = maxResponseBytes },
+                Array.Empty<HttpStatusCode>());
+
+        public static Task<HTTPResponse> Request(string url, CancellationToken cancellationToken, IDictionary<string, string> headers, IDictionary<string, string> cookies, params HttpStatusCode[] additionalSuccessStatusCodes)
+            => RequestCore(url, null, null, headers, cookies, cancellationToken, Http, null, additionalSuccessStatusCodes);
 
         /// <summary>
         /// HEAD probe for an image that must load without a Referer or site cookie:
