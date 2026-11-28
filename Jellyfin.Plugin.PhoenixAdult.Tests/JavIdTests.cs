@@ -28,6 +28,44 @@ public class JavIdTests
     }
 
     [Theory]
+    [InlineData("ABP-030-LTX", "ABP-030")]
+    [InlineData("ABP-030-ltx", "ABP-030")]
+    [InlineData("ABP-030_LTX.mp4", "ABP-030")]
+    [InlineData("ABP-030-LTX.mkv", "ABP-030")]
+    [InlineData("ABP-030-LTX-LTX", "ABP-030")]
+    [InlineData("ABP-030-LTX_BasicVSR++-ltx.mp4", "ABP-030")]
+    [InlineData("ABP-030-BasicVSR++", "ABP-030")]
+    [InlineData("abp-030-basicvsr++.MP4", "ABP-030")]
+    [InlineData("ABP-030_BasicVSR++.mkv", "ABP-030")]
+    [InlineData("FC2-PPV-123456-LTX.mp4", "FC2-PPV-123456")]
+    [InlineData("FC2-PPV-1234567_LTX.mkv", "FC2-PPV-1234567")]
+    [InlineData("SSIS-277.mp4", "SSIS-277")]
+    [InlineData("LTX-030", "LTX-030")]
+    [InlineData("LTX-030-LTX", "LTX-030")]
+    public void Normalize_TrimsRestorationSuffixesAndFileExtensions(string input, string expected)
+    {
+        Assert.Equal(expected, JavId.Normalize(input));
+    }
+
+    [Theory]
+    [InlineData("ABP-030-LTX", "ABP-030")]
+    [InlineData("ABP-030_LTX.mp4", "ABP-030")]
+    [InlineData("ABP-030-LTX_LTX-BasicVSR++.mkv", "ABP-030")]
+    [InlineData("ABP-030-BasicVSR++", "ABP-030")]
+    [InlineData("SSIS-329-LTX-C.mp4", "SSIS-329")]
+    [InlineData("hhd800.com@SSIS-329-LTX-4K.mp4", "SSIS-329")]
+    [InlineData("FC2-PPV-123456-LTX.mp4", "FC2-PPV-123456")]
+    [InlineData("FC2-PPV-1234567_LTX.mkv", "FC2-PPV-1234567")]
+    [InlineData("FC2-PPV-1234567", "FC2-PPV-1234567")]
+    [InlineData("LTX-030", "LTX-030")]
+    [InlineData("LTX-030_LTX.mp4", "LTX-030")]
+    public void TryExtract_TrimsRestorationSuffixesBeforeParsing(string input, string expected)
+    {
+        Assert.True(Helper.TryExtractJavId(input, out var id));
+        Assert.Equal(expected, id);
+    }
+
+    [Theory]
     [InlineData("Cum4K Aubry Babcock")]
     [InlineData("EvilAngel 26 10 20 Cherry Kiss")]
     [InlineData("Some Scene Title")]

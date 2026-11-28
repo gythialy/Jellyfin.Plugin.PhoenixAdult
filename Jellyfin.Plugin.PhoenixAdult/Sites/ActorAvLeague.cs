@@ -34,7 +34,7 @@ namespace PhoenixAdult.Sites
             var url = Helper.GetSearchSearchURL(siteNum) + Uri.EscapeDataString(actorName);
             var searchData = await Fetcher.Html(url, cancellationToken).ConfigureAwait(false);
 
-            foreach (var node in searchData.SelectNodesSafe("//div[@id='contents']//div[contains(@class, 'l-box')]"))
+            foreach (var node in searchData.SelectNodesSafe("//div[@id='contents']//article[contains(@class, 'l-box')]"))
             {
                 var href = node.SelectSingleText(".//div[contains(@class, 'l-name')]/a/@href");
                 if (string.IsNullOrEmpty(href))
@@ -43,7 +43,7 @@ namespace PhoenixAdult.Sites
                 }
 
                 var name = node.SelectSingleText(".//div[contains(@class, 'l-name')]/a").Trim();
-                var img = node.SelectSingleText(".//div[contains(@class, 'l-pic')]//img/@src");
+                var img = node.SelectSingleText(".//a[contains(@class, 'l-pic')]/img[@src]/@src");
                 if (!string.IsNullOrEmpty(img) && !img.StartsWith("http", StringComparison.OrdinalIgnoreCase))
                 {
                     img = Helper.GetSearchBaseURL(siteNum) + img;
@@ -114,7 +114,7 @@ namespace PhoenixAdult.Sites
             {
                 var key = tr.SelectSingleText(".//th").Trim();
                 var value = tr.SelectSingleText(".//td").Trim();
-                if (!string.IsNullOrEmpty(key) && !string.IsNullOrEmpty(value) && value != "不明")
+                if (!string.IsNullOrEmpty(key) && !string.IsNullOrEmpty(value) && value != "不明" && value != "-")
                 {
                     rows[key] = value;
                 }

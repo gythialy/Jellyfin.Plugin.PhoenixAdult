@@ -12,6 +12,8 @@ namespace PhoenixAdult.Helpers.Utils
     /// </summary>
     internal static class Fetcher
     {
+        private const string HtmlAccept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8";
+
         private static readonly string[] CloudflareMarkers =
         {
             "Just a moment...",
@@ -23,7 +25,7 @@ namespace PhoenixAdult.Helpers.Utils
 
         public static async Task<HtmlNode> Html(string url, CancellationToken cancellationToken, IDictionary<string, string> headers = null, IDictionary<string, string> cookies = null)
         {
-            var html = await HTML.ElementFromURL(url, cancellationToken, headers, cookies).ConfigureAwait(false);
+            var html = await HTML.ElementFromURL(url, cancellationToken, WithHtmlAccept(headers), cookies).ConfigureAwait(false);
             var text = GetHtmlText(html);
 
             // Direct request failed or hit the challenge: use FlareSolverr.
@@ -84,6 +86,17 @@ namespace PhoenixAdult.Helpers.Utils
             }
 
             return false;
+        }
+
+        private static IDictionary<string, string> WithHtmlAccept(IDictionary<string, string> headers)
+        {
+            var result = new Dictionary<string, string>(headers ?? new Dictionary<string, string>(), StringComparer.OrdinalIgnoreCase);
+            if (!result.ContainsKey("Accept"))
+            {
+                result.Add("Accept", HtmlAccept);
+            }
+
+            return result;
         }
 
         private static string GetHtmlText(HtmlNode node)

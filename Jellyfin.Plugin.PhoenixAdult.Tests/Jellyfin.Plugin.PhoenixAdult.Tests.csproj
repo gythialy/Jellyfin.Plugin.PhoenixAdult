@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="ProviderRegression\ProviderCases.json" />
+    <EmbeddedResource Include="Fixtures\*.html" />
   </ItemGroup>
 
   <ItemGroup>
