@@ -87,9 +87,13 @@ namespace PhoenixAdult.Helpers.Utils
                         var result = await SendCommand(flareSolverrUrl, request, cancellationToken).ConfigureAwait(false);
                         return ParseResponse(result);
                     }
+                    catch (OperationCanceledException)
+                    {
+                        throw;
+                    }
                     catch (Exception e)
                     {
-                        Logger.Error($"FlareSolverr attempt {attempt + 1} failed for {url}: {e.Message}");
+                        Logger.Error($"FlareSolverr attempt {attempt + 1} failed for '{LogRedaction.SanitizeUrl(url)}': {LogRedaction.SanitizeException(e)}");
                         WarmedHosts.Remove(host);
                         await DestroySession(flareSolverrUrl, cancellationToken).ConfigureAwait(false);
                         if (attempt == 1)
@@ -148,9 +152,13 @@ namespace PhoenixAdult.Helpers.Utils
                         var result = await SendCommand(flareSolverrUrl, request, cancellationToken).ConfigureAwait(false);
                         return ParseResponse(result);
                     }
+                    catch (OperationCanceledException)
+                    {
+                        throw;
+                    }
                     catch (Exception e)
                     {
-                        Logger.Error($"FlareSolverr attempt {attempt + 1} failed for {url}: {e.Message}");
+                        Logger.Error($"FlareSolverr attempt {attempt + 1} failed for '{LogRedaction.SanitizeUrl(url)}': {LogRedaction.SanitizeException(e)}");
                         WarmedHosts.Remove(host);
                         await DestroySession(flareSolverrUrl, cancellationToken).ConfigureAwait(false);
                         if (attempt == 1)
@@ -182,7 +190,7 @@ namespace PhoenixAdult.Helpers.Utils
             var response = (string)solution?["response"];
             if (string.IsNullOrEmpty(response))
             {
-                Logger.Error($"FlareSolverr empty response for {url}");
+                Logger.Error($"FlareSolverr empty response for '{LogRedaction.SanitizeUrl(url)}'");
                 return null;
             }
 
@@ -243,9 +251,13 @@ namespace PhoenixAdult.Helpers.Utils
                         var result = await SendCommand(flareSolverrUrl, request, cancellationToken).ConfigureAwait(false);
                         return (JObject)result?["solution"];
                     }
+                    catch (OperationCanceledException)
+                    {
+                        throw;
+                    }
                     catch (Exception e)
                     {
-                        Logger.Error($"FlareSolverr attempt {attempt + 1} failed for {url}: {e.Message}");
+                        Logger.Error($"FlareSolverr attempt {attempt + 1} failed for '{LogRedaction.SanitizeUrl(url)}': {LogRedaction.SanitizeException(e)}");
                         WarmedHosts.Remove(host);
                         await DestroySession(flareSolverrUrl, cancellationToken).ConfigureAwait(false);
                         if (attempt == 1)
@@ -286,9 +298,13 @@ namespace PhoenixAdult.Helpers.Utils
 
                 await SendCommand(flareSolverrUrl, destroy, cancellationToken).ConfigureAwait(false);
             }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
             catch (Exception e)
             {
-                Logger.Error($"FlareSolverr session destroy failed: {e.Message}");
+                Logger.Error($"FlareSolverr session destroy failed: {LogRedaction.SanitizeException(e)}");
             }
         }
 
@@ -315,11 +331,15 @@ namespace PhoenixAdult.Helpers.Utils
                     WarmedHosts.Add(host);
                 }
             }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
             catch (Exception e)
             {
                 // Warm-up only builds the site context;
                 // a crash there does not block later requests.
-                Logger.Warning($"FlareSolverr warmup failed for {host}: {e.Message}");
+                Logger.Warning($"FlareSolverr warmup failed for {host}: {LogRedaction.SanitizeException(e)}");
             }
         }
 
@@ -335,7 +355,7 @@ namespace PhoenixAdult.Helpers.Utils
             var json = JObject.Parse(text);
             if ((string)json["status"] != "ok")
             {
-                throw new Exception($"FlareSolverr error: {text}");
+                throw new Exception($"FlareSolverr error: {LogRedaction.SanitizeText(text)}");
             }
 
             return json;
@@ -348,7 +368,7 @@ namespace PhoenixAdult.Helpers.Utils
             var response = (string)solution?["response"];
             if (httpStatus != 200 || string.IsNullOrEmpty(response))
             {
-                Logger.Error($"FlareSolverr response status {httpStatus}, body: {Truncate(response, 500)}");
+                Logger.Error($"FlareSolverr response status {httpStatus}; response body was not logged.");
                 return null;
             }
 
@@ -386,16 +406,6 @@ namespace PhoenixAdult.Helpers.Utils
             }
 
             return result;
-        }
-
-        private static string Truncate(string text, int maxLength)
-        {
-            if (string.IsNullOrEmpty(text) || text.Length <= maxLength)
-            {
-                return text;
-            }
-
-            return text.Substring(0, maxLength) + "...";
         }
     }
 }

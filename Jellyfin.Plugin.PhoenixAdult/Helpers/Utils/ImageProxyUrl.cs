@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Net;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using MediaBrowser.Model.Providers;
 
 namespace PhoenixAdult.Helpers.Utils
@@ -30,7 +33,38 @@ namespace PhoenixAdult.Helpers.Utils
         /// Whether this URL needs the proxy, i.e. a referer rule matches.
         /// </summary>
         internal static bool NeedsProxy(string url)
-            => !string.IsNullOrEmpty(url) && Helper.GetImageReferer(url) != null;
+        {
+            if (!HttpSafety.TryGetHttpUri(url, out var uri))
+            {
+                return false;
+            }
+
+            if (IPAddress.TryParse(uri.Host.Trim('[', ']'), out var address) && !HttpSafety.IsPublicAddress(address))
+            {
+                return false;
+            }
+
+            return Helper.GetImageReferer(url) != null;
+        }
+
+        /// <summary>
+        /// Validate both the proxy allowlist and the resolved public address for each redirect hop.
+        /// </summary>
+        internal static async Task ValidateProxyUrlAsync(string url, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!NeedsProxy(url))
+            {
+                throw new UnsafeUrlException("The image host has no enabled referer rule.");
+            }
+
+            if (!HttpSafety.TryGetHttpUri(url, out var uri))
+            {
+                throw new UnsafeUrlException("The image URL is not an absolute HTTP(S) URL.");
+            }
+
+            await HttpSafety.ValidatePublicUriAsync(uri, cancellationToken).ConfigureAwait(false);
+        }
 
         /// <summary>
         /// Absolute proxy URL for the server-side downloader.

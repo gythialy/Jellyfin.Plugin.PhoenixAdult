@@ -174,15 +174,15 @@ namespace PhoenixAdult.Helpers.Utils
             // otherwise valid images look unusable.
             var headers = Helper.GetImageRefererHeaders(item.Url);
 
-            var http = await HTTP.Request(item.Url, HttpMethod.Head, cancellationToken, headers).ConfigureAwait(false);
-            if (http.IsOK)
+            using var head = await HTTP.Request(item.Url, HttpMethod.Head, cancellationToken, headers).ConfigureAwait(false);
+            if (head.IsOK)
             {
                 if (Plugin.Instance.Configuration.DisableImageSize)
                 {
                     return item;
                 }
 
-                http = await HTTP.Request(item.Url, cancellationToken, headers).ConfigureAwait(false);
+                using var http = await HTTP.Request(item.Url, cancellationToken, headers).ConfigureAwait(false);
                 if (http.IsOK)
                 {
                     try

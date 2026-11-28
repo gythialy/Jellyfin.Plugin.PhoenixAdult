@@ -87,114 +87,128 @@ namespace PhoenixAdult.Helpers.Utils
                 {
                     r = await client.SendAsync(request, cancellationToken).ConfigureAwait(false);
                 }
-                catch (Exception ex)
+                catch (OperationCanceledException)
                 {
-                    Logger.Warning($"[CaptchaHelper] GET {galleryUrl} failed: {ex.Message}");
-                    return null;
-                }
-
-                if ((int)r.StatusCode == 429)
-                {
-                    Logger.Warning($"[CaptchaHelper] Rate-limited on {galleryUrl}");
-                    return null;
-                }
-
-                string html = await r.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-                var match = Regex.Match(html, @"var\s+turnstileConfig\s*=\s*(\{.*?\});", RegexOptions.Singleline);
-
-                if (!match.Success)
-                {
-                    var resultCookies = ExtractCookies(cookieContainer, uri);
-                    CachedCookies[baseUri] = (DateTime.UtcNow.AddMinutes(30), resultCookies);
-                    return resultCookies;
-                }
-
-                TurnstileConfig config;
-                long nonce;
-                try
-                {
-                    config = JsonSerializer.Deserialize<TurnstileConfig>(match.Groups[1].Value);
-                    nonce = SolvePoW(config.Challenge, config.Difficulty);
+                    throw;
                 }
                 catch (Exception ex)
                 {
-                    Logger.Warning($"[CaptchaHelper] PoW solve failed for {baseUri}: {ex.Message}");
+                    Logger.Warning($"[CaptchaHelper] GET '{LogRedaction.SanitizeUrl(galleryUrl)}' failed: {LogRedaction.SanitizeException(ex)}");
                     return null;
                 }
 
-                string verifyUrl = $"{baseUri}/turnstile/verify";
-                var payload = new
+                using (r)
                 {
-                    nonce = nonce.ToString(CultureInfo.InvariantCulture),
-                    timestamp = config.Timestamp,
-                    difficulty = config.Difficulty,
-                    environmentChecks = new
+                    if ((int)r.StatusCode == 429)
                     {
-                        screenWidth = 1920,
-                        screenHeight = 1080,
-                        hasCanvas = true,
-                        hasWebGL = true,
-                        colorDepth = 24,
-                        timezoneOffset = 300,
-                        languages = "en-US,en",
-                        platform = "Win32",
-                        cookieEnabled = true,
-                    },
-                    returnTo = config.ReturnTo,
-                };
+                        Logger.Warning($"[CaptchaHelper] Rate-limited on '{LogRedaction.SanitizeUrl(galleryUrl)}'");
+                        return null;
+                    }
 
-                string jsonString = JsonSerializer.Serialize(payload);
-                using (var postContent = new StringContent(jsonString, Encoding.UTF8, "application/json"))
-                {
-                    var postRequest = new HttpRequestMessage(HttpMethod.Post, verifyUrl)
+                    string html = await r.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                    var match = Regex.Match(html, @"var\s+turnstileConfig\s*=\s*(\{.*?\});", RegexOptions.Singleline);
+
+                    if (!match.Success)
                     {
-                        Content = postContent,
-                    };
-                    postRequest.Headers.TryAddWithoutValidation("User-Agent", UserAgent);
-                    postRequest.Headers.TryAddWithoutValidation("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8");
-                    postRequest.Headers.TryAddWithoutValidation("Referer", galleryUrl);
-                    postRequest.Headers.TryAddWithoutValidation("Origin", baseUri);
+                        var resultCookies = ExtractCookies(cookieContainer, uri);
+                        CachedCookies[baseUri] = (DateTime.UtcNow.AddMinutes(30), resultCookies);
+                        return resultCookies;
+                    }
 
-                    HttpResponseMessage vr;
+                    TurnstileConfig config;
+                    long nonce;
                     try
                     {
-                        vr = await client.SendAsync(postRequest, cancellationToken).ConfigureAwait(false);
+                        config = JsonSerializer.Deserialize<TurnstileConfig>(match.Groups[1].Value);
+                        nonce = SolvePoW(config.Challenge, config.Difficulty);
                     }
                     catch (Exception ex)
                     {
-                        Logger.Warning($"[CaptchaHelper] POST {verifyUrl} failed: {ex.Message}");
+                        Logger.Warning($"[CaptchaHelper] PoW solve failed for '{LogRedaction.SanitizeUrl(baseUri)}': {LogRedaction.SanitizeException(ex)}");
                         return null;
                     }
 
-                    if (!vr.IsSuccessStatusCode)
+                    string verifyUrl = $"{baseUri}/turnstile/verify";
+                    var payload = new
                     {
-                        Logger.Warning($"[CaptchaHelper] Verify POST returned {(int)vr.StatusCode} for {baseUri}");
-                        return null;
-                    }
-
-                    string vrContent = await vr.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-                    try
-                    {
-                        using (var doc = JsonDocument.Parse(vrContent))
+                        nonce = nonce.ToString(CultureInfo.InvariantCulture),
+                        timestamp = config.Timestamp,
+                        difficulty = config.Difficulty,
+                        environmentChecks = new
                         {
-                            if (doc.RootElement.TryGetProperty("success", out var successProp) && successProp.GetBoolean())
+                            screenWidth = 1920,
+                            screenHeight = 1080,
+                            hasCanvas = true,
+                            hasWebGL = true,
+                            colorDepth = 24,
+                            timezoneOffset = 300,
+                            languages = "en-US,en",
+                            platform = "Win32",
+                            cookieEnabled = true,
+                        },
+                        returnTo = config.ReturnTo,
+                    };
+
+                    string jsonString = JsonSerializer.Serialize(payload);
+                    using (var postContent = new StringContent(jsonString, Encoding.UTF8, "application/json"))
+                    {
+                        using var postRequest = new HttpRequestMessage(HttpMethod.Post, verifyUrl)
+                        {
+                            Content = postContent,
+                        };
+                        postRequest.Headers.TryAddWithoutValidation("User-Agent", UserAgent);
+                        postRequest.Headers.TryAddWithoutValidation("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8");
+                        postRequest.Headers.TryAddWithoutValidation("Referer", galleryUrl);
+                        postRequest.Headers.TryAddWithoutValidation("Origin", baseUri);
+
+                        HttpResponseMessage vr;
+                        try
+                        {
+                            vr = await client.SendAsync(postRequest, cancellationToken).ConfigureAwait(false);
+                        }
+                        catch (OperationCanceledException)
+                        {
+                            throw;
+                        }
+                        catch (Exception ex)
+                        {
+                            Logger.Warning($"[CaptchaHelper] POST '{LogRedaction.SanitizeUrl(verifyUrl)}' failed: {LogRedaction.SanitizeException(ex)}");
+                            return null;
+                        }
+
+                        using (vr)
+                        {
+                            if (!vr.IsSuccessStatusCode)
                             {
-                                Logger.Info($"[CaptchaHelper] Solved PoW for {baseUri} (nonce={nonce})");
-                                var resultCookies = ExtractCookies(cookieContainer, uri);
-                                CachedCookies[baseUri] = (DateTime.UtcNow.AddMinutes(30), resultCookies);
-                                return resultCookies;
+                                Logger.Warning($"[CaptchaHelper] Verify POST returned {(int)vr.StatusCode} for '{LogRedaction.SanitizeUrl(baseUri)}'");
+                                return null;
                             }
-                            else
+
+                            string vrContent = await vr.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                            try
                             {
-                                Logger.Warning($"[CaptchaHelper] Verify failed for {baseUri}: {vrContent}");
+                                using (var doc = JsonDocument.Parse(vrContent))
+                                {
+                                    if (doc.RootElement.TryGetProperty("success", out var successProp) && successProp.GetBoolean())
+                                    {
+                                        Logger.Info($"[CaptchaHelper] Solved PoW for '{LogRedaction.SanitizeUrl(baseUri)}' (nonce={nonce})");
+                                        var resultCookies = ExtractCookies(cookieContainer, uri);
+                                        CachedCookies[baseUri] = (DateTime.UtcNow.AddMinutes(30), resultCookies);
+                                        return resultCookies;
+                                    }
+                                    else
+                                    {
+                                        Logger.Warning($"[CaptchaHelper] Verify failed for '{LogRedaction.SanitizeUrl(baseUri)}'; response body was not logged.");
+                                        return null;
+                                    }
+                                }
+                            }
+                            catch (Exception ex)
+                            {
+                                Logger.Warning($"[CaptchaHelper] Non-JSON verify response for '{LogRedaction.SanitizeUrl(baseUri)}': {LogRedaction.SanitizeException(ex)}");
                                 return null;
                             }
                         }
-                    }
-                    catch (Exception ex)
-                    {
-                        Logger.Warning($"[CaptchaHelper] Non-JSON verify response for {baseUri}: {ex.Message}");
-                        return null;
                     }
                 }
             }

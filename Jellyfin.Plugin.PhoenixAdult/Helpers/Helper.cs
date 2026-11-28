@@ -421,7 +421,7 @@ namespace PhoenixAdult.Helpers
         /// <returns>Referer to send, or null.</returns>
         internal static string ResolveImageReferer(string url, IEnumerable<string> userRules)
         {
-            if (string.IsNullOrEmpty(url))
+            if (!HttpSafety.TryGetHttpUri(url, out var uri))
             {
                 return null;
             }
@@ -430,21 +430,12 @@ namespace PhoenixAdult.Helpers
             {
                 foreach (var line in userRules)
                 {
-                    if (string.IsNullOrWhiteSpace(line))
+                    if (!ImageRefererDefaults.TryParse(line, out var host, out var referer))
                     {
                         continue;
                     }
 
-                    var separator = line.IndexOf('=');
-                    if (separator <= 0)
-                    {
-                        continue;
-                    }
-
-                    var host = line.Substring(0, separator).Trim();
-                    var referer = line.Substring(separator + 1).Trim();
-
-                    if (host.Length > 0 && url.Contains(host, StringComparison.OrdinalIgnoreCase))
+                    if (HttpSafety.HostMatches(uri, host))
                     {
                         return referer.Length == 0 ? null : referer;
                     }
@@ -453,7 +444,7 @@ namespace PhoenixAdult.Helpers
 
             foreach (var rule in Consts.ImageReferers)
             {
-                if (url.Contains(rule.Key, StringComparison.OrdinalIgnoreCase))
+                if (HttpSafety.HostMatches(uri, rule.Key))
                 {
                     return rule.Value;
                 }
@@ -644,9 +635,9 @@ namespace PhoenixAdult.Helpers
             return Plugin.Http.GetResponse(options);
         }
 #else
-        public static Task<HttpResponseMessage> GetImageResponse(string url, CancellationToken cancellationToken)
+        public static async Task<HttpResponseMessage> GetImageResponse(string url, CancellationToken cancellationToken)
         {
-            var request = new HttpRequestMessage(HttpMethod.Get, url);
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
             request.Headers.TryAddWithoutValidation("User-Agent", HTTP.GetUserAgent());
 
             var referer = GetImageReferer(url);
@@ -655,7 +646,7 @@ namespace PhoenixAdult.Helpers
                 request.Headers.TryAddWithoutValidation("Referer", referer);
             }
 
-            return Plugin.Http.CreateClient().SendAsync(request, cancellationToken);
+            return await Plugin.Http.CreateClient().SendAsync(request, cancellationToken).ConfigureAwait(false);
         }
 #endif
 

@@ -41,7 +41,7 @@ namespace PhoenixAdult.Helpers.Utils
 
         public static async Task<string> Text(string url, CancellationToken cancellationToken, IDictionary<string, string> headers = null, IDictionary<string, string> cookies = null)
         {
-            var http = await HTTP.Request(url, cancellationToken, headers, cookies).ConfigureAwait(false);
+            using var http = await HTTP.Request(url, cancellationToken, headers, cookies).ConfigureAwait(false);
             if (http.IsOK && !IsCloudflareChallenge(http.Content))
             {
                 return http.Content;
@@ -117,10 +117,18 @@ namespace PhoenixAdult.Helpers.Utils
             {
                 return await FlareSolverr.GetHtml(url, cancellationToken).ConfigureAwait(false);
             }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (OperationCanceledException e)
+            {
+                throw new TimeoutException($"FlareSolverr timed out for '{LogRedaction.SanitizeUrl(url)}'.", e);
+            }
             catch (Exception e)
             {
-                Logger.Error($"FlareSolverr failed for {url}: {e.Message}");
-                return null;
+                Logger.Error($"FlareSolverr failed for '{LogRedaction.SanitizeUrl(url)}': {LogRedaction.SanitizeException(e)}");
+                throw;
             }
         }
     }
