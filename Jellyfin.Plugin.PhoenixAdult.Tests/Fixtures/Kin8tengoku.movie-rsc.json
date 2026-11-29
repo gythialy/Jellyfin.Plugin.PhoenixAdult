@@ -1,0 +1,25 @@
+{
+  "movie_seq": 4100,
+  "movie_id": "1234",
+  "act_utf8": "Synthetic RSC Actor",
+  "name_utf8": "Synthetic RSC Archive Entry",
+  "ecp_start_date": "2024-04-05",
+  "categories": [
+    {
+      "category_name_utf8": "Synthetic Main Category",
+      "category_key_name": "synthetic_main",
+      "LEVEL": 40
+    },
+    {
+      "category_name_utf8": "Synthetic Gallery Marker",
+      "category_key_name": "op_flag_gallery",
+      "LEVEL": 3
+    }
+  ],
+  "detail": {
+    "memo_utf8": "Synthetic RSC summary.\nSecond line.",
+    "duration": 3723
+  },
+  "isPreRelease": false,
+  "availableDays": 30
+}
