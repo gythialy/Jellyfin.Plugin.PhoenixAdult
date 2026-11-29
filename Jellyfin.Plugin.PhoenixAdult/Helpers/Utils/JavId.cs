@@ -25,7 +25,19 @@ namespace PhoenixAdult.Helpers.Utils
             @"^[0-9]{6}[-_][0-9]{2,3}$",
             RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
+        private static readonly Regex FileExtensionRegex = new Regex(
+            @"\.(?:mp4|mkv|avi|mov|wmv|m4v|webm|flv|ts|m2ts)$",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        // AI restoration tools append model tags such as -LTX or -BasicVSR++.
+        private static readonly Regex RestorationSuffixRegex = new Regex(
+            @"[-_](?:LTX|BasicVSR\+\+)$",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
         /// <summary>Try to parse a canonical code; on failure <paramref name="id"/> keeps the input.</summary>
+        /// <param name="input">Code or file name to parse.</param>
+        /// <param name="id">Canonical code, or the original input on failure.</param>
+        /// <returns>Whether the input could be parsed.</returns>
         public static bool TryParse(string input, out string id)
         {
             id = input;
@@ -34,7 +46,7 @@ namespace PhoenixAdult.Helpers.Utils
                 return false;
             }
 
-            var value = input.Trim();
+            var value = PrepareForParsing(input);
 
             var fc2 = Fc2Regex.Match(value);
             if (fc2.Success)
@@ -79,6 +91,29 @@ namespace PhoenixAdult.Helpers.Utils
         {
             var parts = Split(id);
             return parts.Length == 0 ? string.Empty : parts.First();
+        }
+
+        /// <summary>Remove a media extension and repeated AI restoration tags before parsing.</summary>
+        /// <param name="input">Code or file name to prepare.</param>
+        /// <returns>The trimmed input without a media extension or restoration tags.</returns>
+        internal static string PrepareForParsing(string input)
+        {
+            if (string.IsNullOrWhiteSpace(input))
+            {
+                return input;
+            }
+
+            var value = FileExtensionRegex.Replace(input.Trim(), string.Empty).Trim();
+            while (true)
+            {
+                var cleaned = RestorationSuffixRegex.Replace(value, string.Empty).Trim();
+                if (cleaned == value)
+                {
+                    return value;
+                }
+
+                value = cleaned;
+            }
         }
     }
 }

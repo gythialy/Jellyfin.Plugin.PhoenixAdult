@@ -336,6 +336,9 @@ namespace PhoenixAdult.Helpers
         /// 2. "ABC 123" after cleaning, excluding date sequences;
         /// 3. bare label plus digits.
         /// </summary>
+        /// <param name="title">File name or text that may contain a code.</param>
+        /// <param name="javId">Extracted canonical code, or <see langword="null"/> on failure.</param>
+        /// <returns>Whether a code was extracted.</returns>
         public static bool TryExtractJavId(string title, out string javId)
         {
             javId = null;
@@ -344,14 +347,15 @@ namespace PhoenixAdult.Helpers
                 return false;
             }
 
-            var direct = Regex.Match(title, @"(?<![A-Za-z0-9])([A-Za-z][A-Za-z0-9]{1,9})-([0-9]{2,5})(?![0-9]|[.-][0-9]{2})");
+            var preparedTitle = JavId.PrepareForParsing(title);
+            var direct = Regex.Match(preparedTitle, @"(?<![A-Za-z0-9])([A-Za-z][A-Za-z0-9]{1,9})-([0-9]{2,5})(?![0-9]|[.-][0-9]{2})");
             if (direct.Success)
             {
                 javId = $"{direct.Groups[1].Value.ToUpperInvariant()}-{direct.Groups[2].Value}";
                 return true;
             }
 
-            var words = GetClearTitle(title, string.Empty).Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            var words = GetClearTitle(preparedTitle, string.Empty).Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
             if (words.Length >= 2
                 && words[0].Length is >= 2 and <= 8
                 && words[0].Any(char.IsLetter)
@@ -370,7 +374,7 @@ namespace PhoenixAdult.Helpers
                 }
             }
 
-            if (JavId.TryParse(title.Trim(), out var single))
+            if (JavId.TryParse(preparedTitle, out var single))
             {
                 javId = single;
                 return true;
