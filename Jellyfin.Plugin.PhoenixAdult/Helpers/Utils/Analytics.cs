@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -36,10 +37,9 @@ namespace PhoenixAdult.Helpers.Utils
 
         private static AnalyticsStructure AnalyticsData { get; set; }
 
-        [System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "For future")]
-
         public static async Task Send(AnalyticsExeption exception, CancellationToken cancellationToken)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             AnalyticsData = new AnalyticsStructure
             {
                 User = new UserStructure
@@ -47,11 +47,11 @@ namespace PhoenixAdult.Helpers.Utils
                     DateTime = DateTime.UtcNow,
                     ServerPlatform = Consts.PluginInstance,
                     PluginVersion = Consts.PluginVersion,
-                    Options = Plugin.Instance.Configuration,
+                    Options = RedactConfiguration(Plugin.Instance.Configuration),
                 },
                 Info = new InfoStructure
                 {
-                    Request = exception.Request,
+                    Request = string.IsNullOrEmpty(exception.Request) ? null : LogRedaction.SanitizeUrl(exception.Request),
                     SiteNum = exception.SiteNum != null ? $"{exception.SiteNum[0]}#{exception.SiteNum[1]}" : null,
                     SiteName = exception.SiteNum != null ? Helper.GetSearchSiteName(exception.SiteNum) : null,
                     SearchTitle = exception.SearchTitle,
@@ -60,8 +60,8 @@ namespace PhoenixAdult.Helpers.Utils
                 },
                 Error = new ErrorStructure
                 {
-                    Name = exception.Exception.Message,
-                    Text = exception.Exception.StackTrace,
+                    Name = LogRedaction.SanitizeException(exception.Exception),
+                    Text = LogRedaction.SanitizeText(exception.Exception.StackTrace),
                 },
             };
 
@@ -109,6 +109,35 @@ namespace PhoenixAdult.Helpers.Utils
                     zipStream.Write(bytes, 0, bytes.Length);
                 }
             }
+        }
+
+        private static PluginConfiguration RedactConfiguration(PluginConfiguration configuration)
+        {
+            var copy = JsonConvert.DeserializeObject<PluginConfiguration>(JsonConvert.SerializeObject(configuration));
+            copy.ProxyLogin = string.Empty;
+            copy.ProxyPassword = string.Empty;
+            copy.JavDBCookie = string.Empty;
+            copy.MetadataAPIToken = string.Empty;
+            copy.TokenStorage = string.Empty;
+            if (!string.IsNullOrEmpty(copy.FlareSolverrURL))
+            {
+                copy.FlareSolverrURL = LogRedaction.SanitizeUrl(copy.FlareSolverrURL);
+            }
+
+            if (copy.ImageReferers != null)
+            {
+                copy.ImageReferers = copy.ImageReferers.Select(line =>
+                {
+                    if (!ImageRefererDefaults.TryParse(line, out var host, out var referer))
+                    {
+                        return "[redacted]";
+                    }
+
+                    return host + "=" + (referer.Length == 0 ? string.Empty : LogRedaction.SanitizeUrl(referer));
+                }).ToList();
+            }
+
+            return copy;
         }
 
         public struct AnalyticsStructure

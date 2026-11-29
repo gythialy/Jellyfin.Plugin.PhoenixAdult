@@ -75,7 +75,7 @@ namespace PhoenixAdult.Web
             try
             {
                 // Signed out, the profile probe answers a redirect to /login.
-                var profile = await HTTP.Request(
+                using var profile = await HTTP.Request(
                     "https://javdb.com/users/profile?t=" + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                     cts.Token,
                     headers,
@@ -115,14 +115,18 @@ namespace PhoenixAdult.Web
 
                 return this.Ok(Result("unknown", "The actor page was readable but did not look like an actor page; JavDB may have changed its layout."));
             }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
             catch (OperationCanceledException)
             {
                 return this.Ok(Result("error", "The check timed out before JavDB answered."));
             }
             catch (Exception e)
             {
-                Logger.Error($"[JavDB] Cookie test failed: {e.Message}");
-                return this.Ok(Result("error", e.Message));
+                Logger.Error($"[JavDB] Cookie test failed: {LogRedaction.SanitizeException(e)}");
+                return this.Ok(Result("error", "The JavDB cookie check failed."));
             }
         }
 

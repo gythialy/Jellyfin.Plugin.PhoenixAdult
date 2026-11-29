@@ -13,14 +13,14 @@ namespace PhoenixAdult.Helpers.Utils
         public static async Task<HtmlNode> ElementFromURL(string url, CancellationToken cancellationToken, IDictionary<string, string> headers = null, IDictionary<string, string> cookies = null, params HttpStatusCode[] additionalSuccessStatusCodes)
         {
             var html = new HtmlDocument().DocumentNode;
-            var http = await HTTP.Request(url, cancellationToken, headers, cookies, additionalSuccessStatusCodes).ConfigureAwait(false);
+            using var http = await HTTP.Request(url, cancellationToken, headers, cookies, additionalSuccessStatusCodes).ConfigureAwait(false);
             if (http.IsOK)
             {
                 html = ElementFromStream(http.ContentStream);
             }
             else
             {
-                Logger.Error($"Error loading {url} ({http.StatusCode})");
+                Logger.Error($"Error loading '{LogRedaction.SanitizeUrl(url)}' ({http.StatusCode})");
             }
 
             return html;

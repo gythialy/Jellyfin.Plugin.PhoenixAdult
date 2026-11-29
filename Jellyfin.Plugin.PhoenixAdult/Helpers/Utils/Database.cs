@@ -31,7 +31,7 @@ namespace PhoenixAdult.Helpers.Utils
             }
 
             var encoding = new UTF8Encoding(false);
-            var http = await HTTP.Request(url, cancellationToken).ConfigureAwait(false);
+            using var http = await HTTP.Request(url, cancellationToken).ConfigureAwait(false);
             if (http.IsOK)
             {
                 Logger.Info($"Database file \"{fileName}\" downloaded successfully");
