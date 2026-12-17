@@ -120,7 +120,7 @@ namespace PhoenixAdult.Sites
                     if (actorHttp.IsOK)
                     {
                         var actorPage = HTML.ElementFromString(actorHttp.Content);
-                        actorPhotoUrl = actorPage.SelectSingleNode("//div[@class='modelBioPic']/img")?.GetAttributeValue("src0_3x", string.Empty);
+                        actorPhotoUrl = actorPage.SelectSingleNode("//div[@class='modelBioPic']/img")?.GetAttributeValue("src0_3x", string.Empty).Trim() ?? string.Empty;
                     }
 
                     ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actorName, Type = PersonKind.Actor, ImageUrl = actorPhotoUrl });
@@ -148,10 +148,11 @@ namespace PhoenixAdult.Sites
             var detailsPageElements = HTML.ElementFromString(httpResult.Content);
 
             var posterNode = detailsPageElements.SelectSingleNode("//span[@id='trailer_thumb']//img");
+            var posterUrl = posterNode?.GetAttributeValue("src", string.Empty).Trim();
 
-            if (posterNode != null)
+            if (!string.IsNullOrEmpty(posterUrl))
             {
-                images.Add(new RemoteImageInfo { Url = posterNode.GetAttributeValue("src", string.Empty), Type = ImageType.Primary });
+                images.Add(new RemoteImageInfo { Url = posterUrl, Type = ImageType.Primary });
             }
 
             return images;
