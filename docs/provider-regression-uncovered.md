@@ -75,7 +75,7 @@
 | 19 | `NetworkJAV` | 42 |
 | 20 | `NetworkJAVLibrary` | 38 |
 | 21 | `NetworkJavBus` | 96 |
-| 22 | `NetworkMetadataAPI` | 48 |
+| 22 | `NetworkThePornDB` | 48 |
 | 23 | `NetworkPKJMedia` | 104 |
 | 24 | `NetworkPerfectGonzo` | 102 |
 | 25 | `NetworkPornCZ` | 41, 105 |

@@ -78,7 +78,7 @@ option with its default. The ones worth knowing first:
 | Image Referer rules | `phncdn.com=…`, `javbus.com=…` | One `host=referer` per line; `host=` disables a built-in rule |
 | JavDB Cookie | *(empty)* | Only for JavDB actor pages and uncensored titles |
 | Multi-source search for ID queries | `true` | Query several sites for a number instead of one |
-| MetadataAPI Token | *(empty)* | ThePornDB fallback for sites without a handler |
+| ThePornDB Token | *(empty)* | ThePornDB fallback for sites without a handler |
 
 ## Build and test
 

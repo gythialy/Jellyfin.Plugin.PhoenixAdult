@@ -27,7 +27,13 @@ namespace PhoenixAdult.Providers
         /// Actor metadata sources by priority: Freeones has the most fields,
         /// ThePornDB needs a token and returns empty without one.
         /// </summary>
-        private static readonly string[] ActorProviders = { "Freeones", "Babepedia", "AV-LEAGUE", "ThePornDB" };
+        private static readonly (string SiteName, int Group)[] ActorProviders =
+        {
+            ("Freeones", 43),
+            ("Babepedia", 231),
+            ("AV-LEAGUE", 232),
+            ("ThePornDB", 233),
+        };
 
         public string Name => Plugin.Instance.Name;
 
@@ -48,18 +54,14 @@ namespace PhoenixAdult.Providers
 
             var collected = new List<RemoteSearchResult>();
 
-            foreach (var siteName in ActorProviders)
+            foreach (var (siteName, group) in ActorProviders)
             {
                 var title = $"{siteName} {searchName}";
-                var site = Helper.GetSiteFromTitle(title);
-                if (site.siteNum == null)
-                {
-                    continue;
-                }
+                var siteNum = new int[] { group, 0 };
 
-                string actorName = Helper.GetClearTitle(title, site.siteName);
+                string actorName = Helper.GetClearTitle(title, siteName);
 
-                Logger.Info($"site: {site.siteNum[0]}:{site.siteNum[1]} ({site.siteName})");
+                Logger.Info($"site: {siteNum[0]}:{siteNum[1]} ({siteName})");
                 Logger.Info($"actorName: {actorName}");
 
                 DateTime? searchDateObj = null;
@@ -72,7 +74,7 @@ namespace PhoenixAdult.Providers
 #endif
                 }
 
-                var provider = Helper.GetProviderBySiteID(site.siteNum[0]);
+                var provider = Helper.GetProviderBySiteID(siteNum[0]);
                 if (provider == null)
                 {
                     continue;
@@ -83,7 +85,7 @@ namespace PhoenixAdult.Providers
                 List<RemoteSearchResult> providerResults;
                 try
                 {
-                    providerResults = await provider.Search(site.siteNum, actorName, searchDateObj, cancellationToken).ConfigureAwait(false);
+                    providerResults = await provider.Search(siteNum, actorName, searchDateObj, cancellationToken).ConfigureAwait(false);
                 }
                 catch (Exception e)
                 {
@@ -93,7 +95,7 @@ namespace PhoenixAdult.Providers
                         new AnalyticsExeption
                         {
                             Request = title,
-                            SiteNum = site.siteNum,
+                            SiteNum = siteNum,
                             SearchTitle = actorName,
                             ProviderName = provider.ToString(),
                             Exception = e,
@@ -108,7 +110,7 @@ namespace PhoenixAdult.Providers
 
                 foreach (var scene in providerResults)
                 {
-                    scene.ProviderIds[this.Name] = $"{site.siteNum[0]}#{site.siteNum[1]}#" + scene.ProviderIds[this.Name];
+                    scene.ProviderIds[this.Name] = $"{siteNum[0]}#{siteNum[1]}#" + scene.ProviderIds[this.Name];
                     scene.Name = scene.Name.Trim();
                 }
 

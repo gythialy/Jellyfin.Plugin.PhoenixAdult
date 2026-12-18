@@ -39,7 +39,7 @@ SiteList 已用组号：231 Babepedia / 232 AV-LEAGUE / 233 ThePornDB。
 |---|---|---|
 | 231 | ActorBabepedia | ✅ 冒烟通过（FlareSolverr） |
 | 232 | ActorAvLeague | ✅ 冒烟通过 |
-| 233 | ActorThePornDB | ✅ 已接入（需 MetadataAPI Token） |
+| 233 | ActorThePornDB | ✅ 已接入（需 ThePornDB Token） |
 | 234 | SiteMadouQu | ✅ 搜索/详情/图片 |
 | 235 | SiteModelMediaAsia | ⚠️ 官方 API 域名已死（CF 1016），优雅降级 |
 | 236 | NetworkPondo（4 站） | ✅ 4 站全部通过 |

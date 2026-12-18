@@ -11,6 +11,7 @@ using MediaBrowser.Model.Entities;
 using MediaBrowser.Model.Providers;
 using PhoenixAdult.Helpers;
 using PhoenixAdult.Helpers.Utils;
+using PhoenixAdult.Sites;
 
 #if __EMBY__
 using MediaBrowser.Common.Net;
@@ -32,6 +33,7 @@ namespace PhoenixAdult.Providers
             {
                 ImageType.Primary,
                 ImageType.Backdrop,
+                ImageType.Logo,
             };
 
 #if __EMBY__
@@ -81,6 +83,7 @@ namespace PhoenixAdult.Providers
 
                 // Complete protocol relative URLs; Uri parsing throws on them.
                 images = NormalizeUrls(images);
+                images = await AddSiteLogoFallback(images, siteNum, provider, cancellationToken).ConfigureAwait(false);
                 images = await ImageHelper.GetImagesSizeAndValidate(images, cancellationToken).ConfigureAwait(false);
 
                 // Referer protected images must go through the plugin proxy.
@@ -88,6 +91,32 @@ namespace PhoenixAdult.Providers
             }
 
             return images;
+        }
+
+        /// <summary>
+        /// Site handlers without a logo of their own borrow a ThePornDB site logo.
+        /// ThePornDB itself already resolves its scene site logo in GetImages.
+        /// </summary>
+        private static async Task<IEnumerable<RemoteImageInfo>> AddSiteLogoFallback(IEnumerable<RemoteImageInfo> images, int[] siteNum, IProviderBase provider, CancellationToken cancellationToken)
+        {
+            var normalized = images.ToList();
+            if (provider is NetworkThePornDB || normalized.Any(o => o.Type == ImageType.Logo && !string.IsNullOrEmpty(o.Url)))
+            {
+                return normalized;
+            }
+
+            var logoUrl = await NetworkThePornDB.GetSiteLogo(Helper.GetSearchSiteName(siteNum), cancellationToken).ConfigureAwait(false);
+            if (!string.IsNullOrEmpty(logoUrl))
+            {
+                normalized.Add(new RemoteImageInfo
+                {
+                    Url = logoUrl,
+                    Type = ImageType.Logo,
+                    ProviderName = Plugin.Instance.Name,
+                });
+            }
+
+            return normalized;
         }
 
         private static IEnumerable<RemoteImageInfo> NormalizeUrls(IEnumerable<RemoteImageInfo> images)

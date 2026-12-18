@@ -41,8 +41,8 @@ Settings live on **Dashboard → Plugins → PhoenixAdult**. Defaults are shown 
 | Multi-source search for ID queries | `true` | When a file name contains a JAV / Madou / FC2 number and no site name, query several matching sites in parallel and merge the results instead of binding to one site. |
 | Multi-source per-site timeout | `30` | Per-site timeout in seconds (5–120) for the fan-out above. |
 | Multi-source routing | `data/IdRoutes.json` | Which sites a number is searched on is data, not code. Routes match by `IdPrefix`, a `Labels` list (301 MadouQu labels harvested by `scripts/harvest-madou-labels.sh`) or `LabelRegex`; the first matching route wins and the fallback route stays last. Edit `data/IdRoutes.json`, or add `data/IdRoutes.local.json` (never overwritten by Update Database). |
-| Use MetadataAPI for not supported sites | `true` | Fall back to [ThePornDB](https://theporndb.net) for sites without a native provider. |
-| MetadataAPI Token | *(empty)* | ThePornDB API token used by the fallback above. |
+| Use ThePornDB for not supported sites | `true` | Fall back to [ThePornDB](https://theporndb.net) for sites without a native provider. |
+| ThePornDB Token | *(empty)* | ThePornDB API token used by the fallback above and site logo lookup. |
 
 ## Metadata
 

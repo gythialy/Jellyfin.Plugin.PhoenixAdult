@@ -60,6 +60,20 @@ public class ImageHelperBackdropFallbackTests
         Assert.Single(images, o => o.Type == ImageType.Backdrop);
     }
 
+    [Fact]
+    public async Task LogoIsKeptAlongsidePoster()
+    {
+        const string logoUrl = "https://cdn.theporndb.net/sites/logo/site-logo.png";
+        var images = await Validate(
+            new RemoteImageInfo { ProviderName = "PhoenixAdult", Url = CoverUrl, Type = ImageType.Primary, Width = 800, Height = 450 },
+            new RemoteImageInfo { ProviderName = "PhoenixAdult", Url = logoUrl, Type = ImageType.Logo });
+
+        var logo = Assert.Single(images, o => o.Type == ImageType.Logo);
+        Assert.Equal(logoUrl, logo.Url);
+        Assert.Single(images, o => o.Type == ImageType.Primary);
+        Assert.Single(images, o => o.Type == ImageType.Backdrop);
+    }
+
     /// <summary>
     /// Disable image validation so the test stays offline.
     /// </summary>

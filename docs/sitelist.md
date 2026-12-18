@@ -765,8 +765,8 @@ _由 `data/SiteList.json` 生成：218 个网络，2285 个站点条目。_
   - BBW Channel PornPortal
   - VR Channel PornPortal
 
-+ #### MetadataAPI | Matching type: *[Enhanced](./manualsearch.md#enhanced-search)*
-  <sub>group 48 · `NetworkMetadataAPI`</sub>
++ #### ThePornDB | Matching type: *[Enhanced](./manualsearch.md#enhanced-search)*
+  <sub>group 48 · `NetworkThePornDB`</sub>
   - Family Therapy Clips4Sale
   - Family Therapy (Clips4Sale)
 
