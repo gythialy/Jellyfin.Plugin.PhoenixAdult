@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using MediaBrowser.Controller.Entities;
@@ -14,8 +15,10 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class NetworkMetadataAPI : IProviderBase
+    public class NetworkThePornDB : IProviderBase
     {
+        private static readonly int[] SiteNum = { 48, 0 };
+
         public static async Task<JObject> GetDataFromAPI(string url, CancellationToken cancellationToken)
         {
             JObject json = null;
@@ -195,7 +198,94 @@ namespace PhoenixAdult.Sites
                 Type = ImageType.Backdrop,
             });
 
+            var logoUrl = await GetSiteLogoUrl(siteNum, sceneData, cancellationToken).ConfigureAwait(false);
+            if (!string.IsNullOrEmpty(logoUrl))
+            {
+                result.Add(new RemoteImageInfo
+                {
+                    Url = logoUrl,
+                    Type = ImageType.Logo,
+                });
+            }
+
             return result;
+        }
+
+        /// <summary>
+        /// Site logo by site name, for site handlers that returned no logo of their own.
+        /// Requires a ThePornDB token; returns null when the API has no exact site match.
+        /// </summary>
+        public static async Task<string> GetSiteLogo(string siteName, CancellationToken cancellationToken)
+        {
+            if (string.IsNullOrWhiteSpace(siteName) || string.IsNullOrEmpty(Plugin.Instance.Configuration.MetadataAPIToken))
+            {
+                return null;
+            }
+
+            var url = Helper.GetSearchSearchURL(SiteNum) + $"/sites?q={Uri.EscapeDataString(siteName)}";
+            var sitesData = await GetDataFromAPI(url, cancellationToken).ConfigureAwait(false);
+            if (!(sitesData?["data"] is JArray sites))
+            {
+                return null;
+            }
+
+            var normalizedName = NormalizeName(siteName);
+            foreach (var site in sites)
+            {
+                var names = new[] { (string)site["name"], (string)site["short_name"] };
+                if (!Array.Exists(names, o => !string.IsNullOrEmpty(o) && NormalizeName(o) == normalizedName))
+                {
+                    continue;
+                }
+
+                var logoUrl = (string)site["logo"];
+                if (string.IsNullOrEmpty(logoUrl))
+                {
+                    logoUrl = (string)(site["network"] as JObject)?["logo"];
+                }
+
+                if (!string.IsNullOrEmpty(logoUrl))
+                {
+                    return logoUrl;
+                }
+            }
+
+            return null;
+        }
+
+        private static string NormalizeName(string name)
+            => Regex.Replace(name ?? string.Empty, @"[^\p{L}\p{N}]", string.Empty).ToLowerInvariant();
+
+        private static async Task<string> GetSiteLogoUrl(int[] siteNum, JObject sceneData, CancellationToken cancellationToken)
+        {
+            var site = sceneData["site"] as JObject;
+            if (site == null)
+            {
+                return null;
+            }
+
+            var logoUrl = (string)site["logo"];
+            if (!string.IsNullOrEmpty(logoUrl))
+            {
+                return logoUrl;
+            }
+
+            // The scene site may have no logo of its own; the network it belongs to often has one.
+            logoUrl = (string)(site["network"] as JObject)?["logo"];
+            if (!string.IsNullOrEmpty(logoUrl))
+            {
+                return logoUrl;
+            }
+
+            int? siteId = (int?)site["id"],
+                networkId = (int?)site["network_id"];
+            if (!networkId.HasValue || siteId.Equals(networkId))
+            {
+                return null;
+            }
+
+            var networkData = await GetDataFromAPI(Helper.GetSearchSearchURL(siteNum) + $"/sites/{networkId}", cancellationToken).ConfigureAwait(false);
+            return (string)networkData?["data"]?["logo"];
         }
     }
 }

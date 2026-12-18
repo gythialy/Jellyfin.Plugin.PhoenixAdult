@@ -239,9 +239,9 @@ namespace PhoenixAdult.Sites
             {
                 Logger.Warning($"Could not get date for '{title}'. Pulling for Metadata API");
 
-                // get date from MetadataApi
-                var metadataApiProvider = Helper.GetMetadataAPIProvider();
-                var searchResults = await metadataApiProvider.Search(new int[] { 48, 0 }, title, null, cancellationToken);
+                // get date from ThePornDB
+                var thePornDBProvider = Helper.GetThePornDBProvider();
+                var searchResults = await thePornDBProvider.Search(new int[] { 48, 0 }, title, null, cancellationToken);
 
                 if (searchResults.Any())
                 {

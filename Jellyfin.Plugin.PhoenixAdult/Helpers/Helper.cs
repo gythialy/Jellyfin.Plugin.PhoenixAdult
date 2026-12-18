@@ -107,6 +107,13 @@ namespace PhoenixAdult.Helpers
 
             foreach (var siteGroup in Database.SiteList.Sites)
             {
+                if (Database.SiteList.SiteIDList.TryGetValue(siteGroup.Key, out var handler)
+                    && handler.StartsWith("Actor", StringComparison.OrdinalIgnoreCase))
+                {
+                    // Actor-only sources are never movie sites; their name can collide with a network site (ThePornDB).
+                    continue;
+                }
+
                 foreach (var siteData in siteGroup.Value)
                 {
                     var siteName = siteData.Value[0];
@@ -324,7 +331,7 @@ namespace PhoenixAdult.Helpers
             var clearedTitle = GetClearTitle(searchTitle, string.Empty);
             if (Plugin.Instance.Configuration.UseMetadataAPI && !string.IsNullOrEmpty(Plugin.Instance.Configuration.MetadataAPIToken))
             {
-                return $"MetadataAPI {clearedTitle}";
+                return $"ThePornDB {clearedTitle}";
             }
 
             return clearedTitle;
@@ -673,7 +680,7 @@ namespace PhoenixAdult.Helpers
             return default;
         }
 
-        public static IProviderBase GetMetadataAPIProvider()
+        public static IProviderBase GetThePornDBProvider()
         {
             return GetProviderBySiteID(48);
         }

@@ -27,6 +27,7 @@ namespace PhoenixAdult.Helpers.Utils
 
             var primaryList = cleanImages.Where(o => o.Type == ImageType.Primary).ToList();
             var backdropList = cleanImages.Where(o => o.Type == ImageType.Backdrop).ToList();
+            var otherList = cleanImages.Where(o => o.Type != ImageType.Primary && o.Type != ImageType.Backdrop).ToList();
             var dublList = new List<RemoteImageInfo>();
 
             foreach (var image in primaryList)
@@ -44,6 +45,11 @@ namespace PhoenixAdult.Helpers.Utils
                 {
                     dublList.Add(image);
                 }
+            }
+
+            foreach (var image in otherList)
+            {
+                tasks.Add(GetImageSizeAndValidate(image, cancellationToken));
             }
 
             try
