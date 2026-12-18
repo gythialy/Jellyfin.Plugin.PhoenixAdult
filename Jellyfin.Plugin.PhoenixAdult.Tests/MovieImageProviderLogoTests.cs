@@ -14,10 +14,10 @@ namespace Jellyfin.Plugin.PhoenixAdult.Tests;
 [Collection(HttpSafetyTestCollection.Name)]
 public class MovieImageProviderLogoTests
 {
-    private const string VixenGraphql = "https://www.vixen.com/graphql";
-    private const string VixenSiteSearch = "https://api.theporndb.net/sites?q=Vixen";
-    private const string VixenLogoSite = "https://cdn.theporndb.net/sites/2/logo/vixen.png";
-    private const string VixenPoster = "https://images.example.test/vixen/scene.jpg";
+    private const string TushyGraphql = "https://www.tushy.com/graphql";
+    private const string TushySiteSearch = "https://api.theporndb.net/sites?q=Tushy";
+    private const string TushyLogoSite = "https://cdn.theporndb.net/sites/3/logo/tushy.png";
+    private const string TushyPoster = "https://images.example.test/tushy/scene.jpg";
 
     [Fact]
     public async Task GetImages_SiteWithoutLogo_AddsThePornDbLogo()
@@ -25,18 +25,18 @@ public class MovieImageProviderLogoTests
         TestInitializer.Init();
         using var handler = new FixtureHandler(new Dictionary<string, string>
         {
-            [VixenGraphql] = """
+            [TushyGraphql] = """
                 {
                   "data": {
                     "findOneVideo": {
-                      "carousel": [ { "listing": [ { "highdpi": { "triple": "https://images.example.test/vixen/scene.jpg" } } ] } ]
+                      "carousel": [ { "listing": [ { "highdpi": { "triple": "https://images.example.test/tushy/scene.jpg" } } ] } ]
                     }
                   }
                 }
                 """,
-            [VixenSiteSearch] = """
+            [TushySiteSearch] = """
                 {
-                  "data": [ { "id": 2, "name": "Vixen", "short_name": "vixen", "logo": "https://cdn.theporndb.net/sites/2/logo/vixen.png" } ]
+                  "data": [ { "id": 3, "name": "Tushy", "short_name": "tushy", "logo": "https://cdn.theporndb.net/sites/3/logo/tushy.png" } ]
                 }
                 """,
         });
@@ -51,14 +51,14 @@ public class MovieImageProviderLogoTests
         try
         {
             var movie = new Movie();
-            movie.ProviderIds[global::PhoenixAdult.Plugin.Instance.Name] = "44#2#" + Helper.Encode("synthetic-vixen-slug");
+            movie.ProviderIds[global::PhoenixAdult.Plugin.Instance.Name] = "44#3#" + Helper.Encode("synthetic-tushy-slug");
 
             var images = (await new MovieImageProvider().GetImages(movie, CancellationToken.None)).ToList();
 
-            Assert.Contains(images, image => image.Type == ImageType.Primary && image.Url == VixenPoster);
+            Assert.Contains(images, image => image.Type == ImageType.Primary && image.Url == TushyPoster);
             var logo = Assert.Single(images, image => image.Type == ImageType.Logo);
-            Assert.Equal(VixenLogoSite, logo.Url);
-            Assert.Equal(new[] { VixenGraphql, VixenSiteSearch }, handler.Requests);
+            Assert.Equal(TushyLogoSite, logo.Url);
+            Assert.Equal(new[] { TushyGraphql, TushySiteSearch }, handler.Requests);
         }
         finally
         {
@@ -74,11 +74,11 @@ public class MovieImageProviderLogoTests
         TestInitializer.Init();
         using var handler = new FixtureHandler(new Dictionary<string, string>
         {
-            [VixenGraphql] = """
+            [TushyGraphql] = """
                 {
                   "data": {
                     "findOneVideo": {
-                      "carousel": [ { "listing": [ { "highdpi": { "triple": "https://images.example.test/vixen/scene.jpg" } } ] } ]
+                      "carousel": [ { "listing": [ { "highdpi": { "triple": "https://images.example.test/tushy/scene.jpg" } } ] } ]
                     }
                   }
                 }
@@ -95,12 +95,12 @@ public class MovieImageProviderLogoTests
         try
         {
             var movie = new Movie();
-            movie.ProviderIds[global::PhoenixAdult.Plugin.Instance.Name] = "44#2#" + Helper.Encode("synthetic-vixen-slug");
+            movie.ProviderIds[global::PhoenixAdult.Plugin.Instance.Name] = "44#3#" + Helper.Encode("synthetic-tushy-slug");
 
             var images = (await new MovieImageProvider().GetImages(movie, CancellationToken.None)).ToList();
 
             Assert.DoesNotContain(images, image => image.Type == ImageType.Logo);
-            Assert.Equal(new[] { VixenGraphql }, handler.Requests);
+            Assert.Equal(new[] { TushyGraphql }, handler.Requests);
         }
         finally
         {

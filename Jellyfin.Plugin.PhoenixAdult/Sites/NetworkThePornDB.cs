@@ -1,9 +1,13 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+#if !__EMBY__
+using Jellyfin.Data.Enums;
+#endif
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Providers;
@@ -17,7 +21,14 @@ namespace PhoenixAdult.Sites
 {
     public class NetworkThePornDB : IProviderBase
     {
+        private const int JavSiteIndex = 3;
+
         private static readonly int[] SiteNum = { 48, 0 };
+
+        private static readonly TimeSpan SiteLogoCacheTtl = TimeSpan.FromHours(24);
+
+        private static readonly ConcurrentDictionary<string, (string Logo, DateTime ExpiresUtc)> SiteLogoCache =
+            new ConcurrentDictionary<string, (string Logo, DateTime ExpiresUtc)>(StringComparer.Ordinal);
 
         public static async Task<JObject> GetDataFromAPI(string url, CancellationToken cancellationToken)
         {
@@ -47,19 +58,25 @@ namespace PhoenixAdult.Sites
                 return result;
             }
 
-            if (searchDate.HasValue)
+            if (IsJavSite(siteNum))
             {
-                searchTitle += searchDate.Value.ToString("yyyy-MM-dd");
+                return await SearchJav(searchTitle, cancellationToken).ConfigureAwait(false);
             }
 
-            string url = Helper.GetSearchSearchURL(siteNum) + $"/scenes?parse={searchTitle}";
+            var query = searchTitle;
+            if (searchDate.HasValue)
+            {
+                query += " " + searchDate.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            }
+
+            string url = Helper.GetSearchSearchURL(siteNum) + $"/scenes?parse={Uri.EscapeDataString(query)}&orderBy=most_relevant";
             var searchResults = await GetDataFromAPI(url, cancellationToken).ConfigureAwait(false);
-            if (searchResults == null)
+            if (!(searchResults?["data"] is JArray scenes))
             {
                 return result;
             }
 
-            foreach (var (idx, searchResult) in searchResults["data"].WithIndex())
+            foreach (var (idx, searchResult) in scenes.WithIndex())
             {
                 string curID = (string)searchResult["_id"],
                     sceneName = (string)searchResult["title"],
@@ -85,6 +102,74 @@ namespace PhoenixAdult.Sites
             return result;
         }
 
+        private static async Task<List<RemoteSearchResult>> SearchJav(string searchTitle, CancellationToken cancellationToken)
+        {
+            var result = new List<RemoteSearchResult>();
+            if (string.IsNullOrEmpty(Plugin.Instance.Configuration.MetadataAPIToken))
+            {
+                return result;
+            }
+
+            var code = Helper.TryExtractJavId(searchTitle, out var javId) ? javId : searchTitle.Trim();
+            if (string.IsNullOrEmpty(code))
+            {
+                return result;
+            }
+
+            var url = Helper.GetSearchSearchURL(SiteNum) + $"/jav?external_id={Uri.EscapeDataString(code.ToLowerInvariant())}";
+            var searchResults = await GetDataFromAPI(url, cancellationToken).ConfigureAwait(false);
+            if (!(searchResults?["data"] is JArray scenes))
+            {
+                return result;
+            }
+
+            foreach (var (idx, scene) in scenes.WithIndex())
+            {
+                var externalId = (string)scene["external_id"];
+                if (!string.IsNullOrEmpty(externalId) && !string.Equals(externalId, code, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                var curID = (string)scene["_id"];
+                if (string.IsNullOrEmpty(curID))
+                {
+                    continue;
+                }
+
+                var res = new RemoteSearchResult
+                {
+                    ProviderIds = { { Plugin.Instance.Name, curID } },
+                    Name = NormalizeJavTitle((string)scene["title"], code),
+                    ImageUrl = (string)scene["poster"],
+                    IndexNumberEnd = idx,
+                };
+
+                if (DateTime.TryParseExact((string)scene["date"], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var sceneDateObj))
+                {
+                    res.PremiereDate = sceneDateObj;
+                }
+
+                result.Add(res);
+            }
+
+            return result;
+        }
+
+        private static string NormalizeJavTitle(string title, string code)
+        {
+            if (string.IsNullOrEmpty(title) || string.IsNullOrEmpty(code))
+            {
+                return title;
+            }
+
+            var match = Regex.Match(title, "^" + Regex.Escape(code) + @"\s*[-:–—]\s*", RegexOptions.IgnoreCase);
+            return match.Success ? $"{code} {title.Substring(match.Length).Trim()}" : title;
+        }
+
+        private static bool IsJavSite(int[] siteNum)
+            => siteNum != null && siteNum.Length > 1 && siteNum[1] == JavSiteIndex;
+
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
             var result = new MetadataResult<BaseItem>()
@@ -98,69 +183,32 @@ namespace PhoenixAdult.Sites
                 return result;
             }
 
-            var url = Helper.GetSearchSearchURL(siteNum) + $"/scenes/{sceneID[0]}";
+            var endpoint = IsJavSite(siteNum) ? "jav" : "scenes";
+            var url = Helper.GetSearchSearchURL(siteNum) + $"/{endpoint}/{sceneID[0]}";
             var sceneData = await GetDataFromAPI(url, cancellationToken).ConfigureAwait(false);
-            if (sceneData == null)
+            if (!(sceneData?["data"] is JObject data))
             {
                 return result;
             }
 
-            sceneData = (JObject)sceneData["data"];
-            var sceneURL = Helper.GetSearchBaseURL(siteNum) + $"/scenes/{sceneID[0]}";
-
-            result.Item.ExternalId = sceneURL;
-
-            result.Item.Name = (string)sceneData["title"];
-            result.Item.Overview = (string)sceneData["description"];
-            if (sceneData.ContainsKey("site") && sceneData["site"].Type == JTokenType.Object)
+            if (IsJavSite(siteNum))
             {
-                result.Item.AddStudio((string)sceneData["site"]["name"]);
-
-                int? site_id = (int)sceneData["site"]["id"],
-                    network_id = (int?)sceneData["site"]["network_id"];
-
-                if (network_id.HasValue && !site_id.Equals(network_id))
-                {
-                    url = Helper.GetSearchSearchURL(siteNum) + $"/sites/{network_id}";
-
-                    var siteData = await GetDataFromAPI(url, cancellationToken).ConfigureAwait(false);
-                    if (siteData != null)
-                    {
-                        result.Item.AddStudio((string)siteData["data"]["name"]);
-                    }
-                }
+                var code = (string)data["external_id"];
+                result.Item.Name = !string.IsNullOrEmpty(code)
+                    ? NormalizeJavTitle((string)data["title"], code.ToUpperInvariant())
+                    : (string)data["title"];
+                var sourceUrl = (string)data["url"];
+                result.Item.ExternalId = !string.IsNullOrEmpty(sourceUrl)
+                    ? sourceUrl
+                    : Helper.GetSearchBaseURL(siteNum) + $"/{endpoint}/{sceneID[0]}";
+            }
+            else
+            {
+                result.Item.Name = (string)data["title"];
+                result.Item.ExternalId = Helper.GetSearchBaseURL(siteNum) + $"/{endpoint}/{sceneID[0]}";
             }
 
-            var sceneDate = (string)sceneData["date"];
-            if (DateTime.TryParseExact(sceneDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var sceneDateObj))
-            {
-                result.Item.PremiereDate = sceneDateObj;
-            }
-
-            if (sceneData.ContainsKey("tags"))
-            {
-                foreach (var genreLink in sceneData["tags"])
-                {
-                    var genreName = (string)genreLink["name"];
-
-                    result.Item.AddGenre(genreName);
-                }
-            }
-
-            if (sceneData.ContainsKey("performers"))
-            {
-                foreach (var actorLink in sceneData["performers"])
-                {
-                    var actor = new PersonInfo
-                    {
-                        Name = (string)actorLink["name"],
-                        ImageUrl = (string)actorLink["image"],
-                    };
-
-                    result.AddPerson(actor);
-                }
-            }
-
+            await FillMetadata(result, data, siteNum, cancellationToken).ConfigureAwait(false);
             return result;
         }
 
@@ -173,32 +221,38 @@ namespace PhoenixAdult.Sites
                 return result;
             }
 
-            var url = Helper.GetSearchSearchURL(siteNum) + $"/scenes/{sceneID[0]}";
+            var endpoint = IsJavSite(siteNum) ? "jav" : "scenes";
+            var url = Helper.GetSearchSearchURL(siteNum) + $"/{endpoint}/{sceneID[0]}";
             var sceneData = await GetDataFromAPI(url, cancellationToken).ConfigureAwait(false);
-            if (sceneData == null)
+            if (!(sceneData?["data"] is JObject data))
             {
                 return result;
             }
 
-            sceneData = (JObject)sceneData["data"];
+            var posterUrl = (string)data["poster"];
+            if (string.IsNullOrEmpty(posterUrl))
+            {
+                posterUrl = (string)data["posters"]?["full"];
+            }
 
-            result.Add(new RemoteImageInfo
+            if (string.IsNullOrEmpty(posterUrl))
             {
-                Url = (string)sceneData["poster"],
-                Type = ImageType.Primary,
-            });
-            result.Add(new RemoteImageInfo
-            {
-                Url = (string)sceneData["background"]["full"],
-                Type = ImageType.Primary,
-            });
-            result.Add(new RemoteImageInfo
-            {
-                Url = (string)sceneData["background"]["full"],
-                Type = ImageType.Backdrop,
-            });
+                posterUrl = (string)data["site"]?["poster"];
+            }
 
-            var logoUrl = await GetSiteLogoUrl(siteNum, sceneData, cancellationToken).ConfigureAwait(false);
+            AddImage(result, posterUrl, ImageType.Primary);
+
+            var backgroundUrl = (string)data["background"]?["full"];
+            AddImage(result, backgroundUrl, ImageType.Primary);
+            AddImage(result, backgroundUrl, ImageType.Backdrop);
+
+            // Original high-resolution landscape still from the source site.
+            AddImage(result, (string)data["image"], ImageType.Backdrop);
+
+            // Reverse-angle backdrop, when the scene has one.
+            AddImage(result, (string)data["background_back"]?["full"], ImageType.Backdrop);
+
+            var logoUrl = await GetSiteLogoUrl(siteNum, data, cancellationToken).ConfigureAwait(false);
             if (!string.IsNullOrEmpty(logoUrl))
             {
                 result.Add(new RemoteImageInfo
@@ -209,6 +263,84 @@ namespace PhoenixAdult.Sites
             }
 
             return result;
+        }
+
+        private static async Task FillMetadata(MetadataResult<BaseItem> result, JObject sceneData, int[] siteNum, CancellationToken cancellationToken)
+        {
+            var description = (string)sceneData["description"];
+            if (!string.IsNullOrEmpty(description))
+            {
+                result.Item.Overview = description;
+            }
+
+            if (sceneData["site"] is JObject siteData)
+            {
+                result.Item.AddStudio((string)siteData["name"]);
+
+                int? siteId = (int?)siteData["id"],
+                    networkId = (int?)siteData["network_id"];
+
+                if (networkId.HasValue && !siteId.Equals(networkId))
+                {
+                    var networkData = await GetDataFromAPI(Helper.GetSearchSearchURL(siteNum) + $"/sites/{networkId}", cancellationToken).ConfigureAwait(false);
+                    var networkName = (string)networkData?["data"]?["name"];
+                    if (!string.IsNullOrEmpty(networkName))
+                    {
+                        result.Item.AddStudio(networkName);
+                    }
+                }
+            }
+
+            var sceneDate = (string)sceneData["date"];
+            if (DateTime.TryParseExact(sceneDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var sceneDateObj))
+            {
+                result.Item.PremiereDate = sceneDateObj;
+            }
+
+            var duration = (double?)sceneData["duration"];
+            if (duration.HasValue && duration.Value > 0)
+            {
+                result.Item.RunTimeTicks = TimeSpan.FromSeconds(duration.Value).Ticks;
+            }
+
+            if (sceneData["directors"] is JArray directors)
+            {
+                foreach (var director in directors)
+                {
+                    var directorName = (string)director["name"];
+                    if (!string.IsNullOrEmpty(directorName))
+                    {
+                        result.AddPerson(new PersonInfo { Name = directorName, Type = PersonKind.Director });
+                    }
+                }
+            }
+
+            if (sceneData["tags"] is JArray tags)
+            {
+                foreach (var genreLink in tags)
+                {
+                    var genreName = (string)genreLink["name"];
+                    if (!string.IsNullOrEmpty(genreName))
+                    {
+                        result.Item.AddGenre(genreName);
+                    }
+                }
+            }
+
+            if (sceneData["performers"] is JArray performers)
+            {
+                foreach (var actorLink in performers)
+                {
+                    var actor = new PersonInfo
+                    {
+                        Name = (string)actorLink["name"],
+                        ImageUrl = (string)actorLink["image"],
+                        Type = PersonKind.Actor,
+                    };
+
+                    result.AddPerson(actor);
+                }
+            }
         }
 
         /// <summary>
@@ -222,6 +354,24 @@ namespace PhoenixAdult.Sites
                 return null;
             }
 
+            var normalizedName = NormalizeName(siteName);
+            if (normalizedName.Length == 0)
+            {
+                return null;
+            }
+
+            if (SiteLogoCache.TryGetValue(normalizedName, out var cached) && cached.ExpiresUtc > DateTime.UtcNow)
+            {
+                return cached.Logo;
+            }
+
+            var logo = await FetchSiteLogo(siteName, normalizedName, cancellationToken).ConfigureAwait(false);
+            SiteLogoCache[normalizedName] = (logo, DateTime.UtcNow.Add(SiteLogoCacheTtl));
+            return logo;
+        }
+
+        private static async Task<string> FetchSiteLogo(string siteName, string normalizedName, CancellationToken cancellationToken)
+        {
             var url = Helper.GetSearchSearchURL(SiteNum) + $"/sites?q={Uri.EscapeDataString(siteName)}";
             var sitesData = await GetDataFromAPI(url, cancellationToken).ConfigureAwait(false);
             if (!(sitesData?["data"] is JArray sites))
@@ -229,7 +379,6 @@ namespace PhoenixAdult.Sites
                 return null;
             }
 
-            var normalizedName = NormalizeName(siteName);
             foreach (var site in sites)
             {
                 var names = new[] { (string)site["name"], (string)site["short_name"] };
@@ -251,6 +400,14 @@ namespace PhoenixAdult.Sites
             }
 
             return null;
+        }
+
+        private static void AddImage(List<RemoteImageInfo> images, string url, ImageType type)
+        {
+            if (!string.IsNullOrEmpty(url))
+            {
+                images.Add(new RemoteImageInfo { Url = url, Type = type });
+            }
         }
 
         private static string NormalizeName(string name)
