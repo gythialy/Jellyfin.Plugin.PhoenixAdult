@@ -105,7 +105,17 @@ namespace PhoenixAdult.Providers
                 return normalized;
             }
 
-            var logoUrl = await NetworkThePornDB.GetSiteLogo(Helper.GetSearchSiteName(siteNum), cancellationToken).ConfigureAwait(false);
+            string logoUrl;
+            try
+            {
+                logoUrl = await NetworkThePornDB.GetSiteLogo(Helper.GetSearchSiteName(siteNum), cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception e)
+            {
+                Logger.Error($"GetSiteLogo error: \"{e}\"");
+                return normalized;
+            }
+
             if (!string.IsNullOrEmpty(logoUrl))
             {
                 normalized.Add(new RemoteImageInfo
