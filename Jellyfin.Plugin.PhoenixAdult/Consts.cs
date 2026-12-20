@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Globalization;
 using System.Reflection;
 using PhoenixAdult.Helpers;
 
@@ -37,6 +38,6 @@ namespace PhoenixAdult
         public const string PluginInstance = "Jellyfin.Plugin.PhoenixAdult";
 #endif
 
-        public static readonly string PluginVersion = $"{Plugin.Instance.Version} build {Helper.GetLinkerTime(Assembly.GetAssembly(typeof(Plugin)))}";
+        public static readonly string PluginVersion = $"{Plugin.Instance.Version} build {Helper.GetLinkerTime(Assembly.GetAssembly(typeof(Plugin))).ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture)}";
     }
 }

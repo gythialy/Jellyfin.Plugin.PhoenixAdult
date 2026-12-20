@@ -18,6 +18,9 @@ public class MovieImageProviderLogoTests
     private const string TushySiteSearch = "https://api.theporndb.net/sites?q=Tushy";
     private const string TushyLogoSite = "https://cdn.theporndb.net/sites/3/logo/tushy.png";
     private const string TushyPoster = "https://images.example.test/tushy/scene.jpg";
+    private const string SlayedGraphql = "https://www.slayed.com/graphql";
+    private const string SlayedSiteSearch = "https://api.theporndb.net/sites?q=Slayed";
+    private const string SlayedPoster = "https://images.example.test/slayed/scene.jpg";
 
     [Fact]
     public async Task GetImages_SiteWithoutLogo_AddsThePornDbLogo()
@@ -101,6 +104,50 @@ public class MovieImageProviderLogoTests
 
             Assert.DoesNotContain(images, image => image.Type == ImageType.Logo);
             Assert.Equal(new[] { TushyGraphql }, handler.Requests);
+        }
+        finally
+        {
+            configuration.MetadataAPIToken = previousToken;
+            configuration.FlareSolverrURL = previousFlare;
+            configuration.DisableImageValidation = previousValidation;
+        }
+    }
+
+    [Fact]
+    public async Task GetImages_LogoLookupFailure_KeepsSiteImages()
+    {
+        TestInitializer.Init();
+        using var handler = new FixtureHandler(new Dictionary<string, string>
+        {
+            [SlayedGraphql] = """
+                {
+                  "data": {
+                    "findOneVideo": {
+                      "carousel": [ { "listing": [ { "highdpi": { "triple": "https://images.example.test/slayed/scene.jpg" } } ] } ]
+                    }
+                  }
+                }
+                """,
+            [SlayedSiteSearch] = "not-json",
+        });
+        using var client = new HttpClientTestScope(handler);
+        var configuration = global::PhoenixAdult.Plugin.Instance.Configuration;
+        var previousToken = configuration.MetadataAPIToken;
+        var previousFlare = configuration.FlareSolverrURL;
+        var previousValidation = configuration.DisableImageValidation;
+        configuration.MetadataAPIToken = "synthetic-token";
+        configuration.FlareSolverrURL = string.Empty;
+        configuration.DisableImageValidation = true;
+        try
+        {
+            var movie = new Movie();
+            movie.ProviderIds[global::PhoenixAdult.Plugin.Instance.Name] = "44#6#" + Helper.Encode("synthetic-slayed-slug");
+
+            var images = (await new MovieImageProvider().GetImages(movie, CancellationToken.None)).ToList();
+
+            Assert.Contains(images, image => image.Type == ImageType.Primary && image.Url == SlayedPoster);
+            Assert.DoesNotContain(images, image => image.Type == ImageType.Logo);
+            Assert.Equal(new[] { SlayedGraphql, SlayedSiteSearch }, handler.Requests);
         }
         finally
         {
