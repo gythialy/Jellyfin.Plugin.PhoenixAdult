@@ -1,12 +1,15 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Net.Http;
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using HtmlAgilityPack;
+using Newtonsoft.Json.Linq;
 #if !__EMBY__
 using Jellyfin.Data.Enums;
 #endif
@@ -23,13 +26,26 @@ namespace PhoenixAdult.Sites
 {
     public class SiteDorcelClub : IProviderBase
     {
+        private const int MaxFallbackActors = 4;
+
         // Images come from <source data-srcset>; the hash in the file name is a required CDN signature,
         // removing it makes the CDN answer 500.
         private static readonly Regex ImageSizeRegex = new Regex(@"_(\d{2,4})_(\d{2,4})_", RegexOptions.Compiled);
 
+        private static readonly TimeSpan CompletionCacheTtl = TimeSpan.FromHours(2);
+
+        private static readonly ConcurrentDictionary<string, (JObject Data, DateTime ExpiresUtc)> CompletionCache =
+            new ConcurrentDictionary<string, (JObject Data, DateTime ExpiresUtc)>(StringComparer.Ordinal);
+
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
             var result = new List<RemoteSearchResult>();
+            if (string.IsNullOrEmpty(searchTitle))
+            {
+                return result;
+            }
+
+            var fullSearchTitle = searchTitle;
 
             // Site search ANDs the words, so the full SEO title returns nothing;
             // search the last four words, which are the title.
@@ -79,8 +95,194 @@ namespace PhoenixAdult.Sites
                 }
             }
 
+            // File names ending in the cast list match no title; intersect the actors' pages instead.
+            if (result.Count == 0)
+            {
+                result.AddRange(await SearchByActors(fullSearchTitle, siteNum, httpResult.Content, cancellationToken).ConfigureAwait(false));
+            }
+
             return result;
         }
+
+        private static async Task<List<RemoteSearchResult>> SearchByActors(string searchTitle, int[] siteNum, string searchPage, CancellationToken cancellationToken)
+        {
+            var result = new List<RemoteSearchResult>();
+            var actors = await GetMatchingActors(searchTitle, searchPage, cancellationToken).ConfigureAwait(false);
+            if (actors.Count == 0)
+            {
+                return result;
+            }
+
+            Dictionary<string, string> commonScenes = null;
+            foreach (var actor in actors)
+            {
+                var actorPageUrl = await GetActorPageUrl(actor.Id, actor.Name, siteNum, cancellationToken).ConfigureAwait(false);
+                if (string.IsNullOrEmpty(actorPageUrl))
+                {
+                    return result;
+                }
+
+                var actorHttp = await HTTP.Request(Helper.GetSearchBaseURL(siteNum) + actorPageUrl, HttpMethod.Get, cancellationToken).ConfigureAwait(false);
+                if (!actorHttp.IsOK)
+                {
+                    return result;
+                }
+
+                var actorScenes = GetSceneLinks(actorHttp.Content);
+                if (commonScenes == null)
+                {
+                    commonScenes = actorScenes;
+                }
+                else
+                {
+                    commonScenes = commonScenes
+                        .Where(o => actorScenes.ContainsKey(o.Key))
+                        .ToDictionary(o => o.Key, o => o.Value, StringComparer.OrdinalIgnoreCase);
+                }
+
+                if (commonScenes.Count == 0)
+                {
+                    return result;
+                }
+            }
+
+            var siteName = Helper.GetSearchSiteName(siteNum);
+            foreach (var scene in commonScenes ?? new Dictionary<string, string>())
+            {
+                var isMovie = scene.Key.Contains("/porn-movie/", StringComparison.OrdinalIgnoreCase);
+                result.Add(new RemoteSearchResult
+                {
+                    ProviderIds = { { Plugin.Instance.Name, Helper.Encode(scene.Key) } },
+                    Name = isMovie ? $"{scene.Value} - Full Movie [{siteName}]" : $"{scene.Value} [{siteName}]",
+                    SearchProviderName = Plugin.Instance.Name,
+                });
+            }
+
+            return result;
+        }
+
+        private static async Task<List<(int Id, string Name)>> GetMatchingActors(string searchTitle, string searchPage, CancellationToken cancellationToken)
+        {
+            var actors = new List<(int Id, string Name)>();
+            var dictionaryMatch = Regex.Match(searchPage, @"Search\.setDictionaryUrl\(\s*""(?<url>[^""]+)""\s*\)");
+            if (!dictionaryMatch.Success)
+            {
+                return actors;
+            }
+
+            var completion = await GetCompletionData(dictionaryMatch.Groups["url"].Value, cancellationToken).ConfigureAwait(false);
+            if (!(completion?["actors"] is JArray actorList))
+            {
+                return actors;
+            }
+
+            foreach (var actor in actorList)
+            {
+                var name = (string)actor[1];
+                if (string.IsNullOrEmpty(name) || !ContainsPhrase(searchTitle, name))
+                {
+                    continue;
+                }
+
+                actors.Add(((int)actor[0], name));
+            }
+
+            return actors.OrderByDescending(o => o.Name.Length).Take(MaxFallbackActors).ToList();
+        }
+
+        private static async Task<JObject> GetCompletionData(string url, CancellationToken cancellationToken)
+        {
+            if (CompletionCache.TryGetValue(url, out var cached) && cached.ExpiresUtc > DateTime.UtcNow)
+            {
+                return cached.Data;
+            }
+
+            var http = await HTTP.Request(url, HttpMethod.Get, cancellationToken).ConfigureAwait(false);
+            if (!http.IsOK || string.IsNullOrEmpty(http.Content))
+            {
+                return null;
+            }
+
+            try
+            {
+                var data = JObject.Parse(http.Content);
+                CompletionCache[url] = (data, DateTime.UtcNow.Add(CompletionCacheTtl));
+                return data;
+            }
+            catch (Newtonsoft.Json.JsonException)
+            {
+                return null;
+            }
+        }
+
+        private static async Task<string> GetActorPageUrl(int actorId, string actorName, int[] siteNum, CancellationToken cancellationToken)
+        {
+            var displayUrl = Helper.GetSearchBaseURL(siteNum) + "/search/ajax/display?lang=en";
+            var body = $"actors[]={actorId}&search={Uri.EscapeDataString(actorName)}";
+            using var content = new StringContent(body, Encoding.UTF8, "application/x-www-form-urlencoded");
+            var headers = new Dictionary<string, string>
+            {
+                ["X-Requested-With"] = "XMLHttpRequest",
+            };
+
+            var http = await HTTP.Request(displayUrl, HttpMethod.Post, content, cancellationToken, headers).ConfigureAwait(false);
+            if (!http.IsOK)
+            {
+                return null;
+            }
+
+            try
+            {
+                var json = JObject.Parse(http.Content);
+                if (json["actor"] is JArray actorResults)
+                {
+                    var wantedName = NormalizeName(actorName);
+                    foreach (var actor in actorResults)
+                    {
+                        var href = (string)actor[1];
+                        if (!string.IsNullOrEmpty(href)
+                            && href.StartsWith("/en/pornstar/", StringComparison.OrdinalIgnoreCase)
+                            && NormalizeName((string)actor[0]) == wantedName)
+                        {
+                            return href;
+                        }
+                    }
+                }
+            }
+            catch (Newtonsoft.Json.JsonException)
+            {
+            }
+
+            return null;
+        }
+
+        private static Dictionary<string, string> GetSceneLinks(string html)
+        {
+            var links = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var nodes = HTML.ElementFromString(html).SelectNodes("//div[contains(@class, 'thumbnail')]//a[contains(@class, 'title')]");
+            if (nodes == null)
+            {
+                return links;
+            }
+
+            foreach (var node in nodes)
+            {
+                var href = node.GetAttributeValue("href", string.Empty);
+                if (href.StartsWith("/en/scene/", StringComparison.OrdinalIgnoreCase)
+                    || href.StartsWith("/en/porn-movie/", StringComparison.OrdinalIgnoreCase))
+                {
+                    links[href] = node.InnerText.Trim();
+                }
+            }
+
+            return links;
+        }
+
+        private static bool ContainsPhrase(string text, string phrase)
+            => Regex.IsMatch(text, $@"(?<![\p{{L}}\p{{N}}]){Regex.Escape(phrase)}(?![\p{{L}}\p{{N}}])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        private static string NormalizeName(string name)
+            => Regex.Replace(name ?? string.Empty, @"[^\p{L}\p{N}]", string.Empty).ToLowerInvariant();
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
