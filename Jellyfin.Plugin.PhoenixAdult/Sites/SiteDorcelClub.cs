@@ -403,6 +403,10 @@ namespace PhoenixAdult.Sites
             if (!string.IsNullOrEmpty(coverUrl))
             {
                 images.Add(new RemoteImageInfo { Url = coverUrl, Type = ImageType.Primary });
+
+                // The cover is the sharpest asset; gallery photos are capped at 1150px.
+                // The fragment keeps the client from deduplicating it against the Primary.
+                images.Add(new RemoteImageInfo { Url = coverUrl + "#backdrop", Type = ImageType.Backdrop });
             }
 
             foreach (var photoUrl in photoUrls)
