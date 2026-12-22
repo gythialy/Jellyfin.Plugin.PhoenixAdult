@@ -2,6 +2,8 @@ using System.Net;
 using System.Net.Http;
 using System.Text;
 using System.Text.RegularExpressions;
+using MediaBrowser.Controller.Entities.Movies;
+using MediaBrowser.Model.Entities;
 using PhoenixAdult.Helpers;
 using PhoenixAdult.Sites;
 
@@ -54,6 +56,33 @@ public class SiteDorcelClubTests
         var hit = Assert.Single(results);
         Assert.Equal(Helper.Encode(SceneUrl), hit.ProviderIds[global::PhoenixAdult.Plugin.Instance.Name]);
         Assert.Equal("Max's wedding anniversary [Dorcel Club]", hit.Name);
+    }
+
+    [Fact]
+    public async Task GetImages_UsesCoverAsBackdrop()
+    {
+        const string sceneUrl = "https://www.dorcelclub.com/en/scene/901038/maxs-wedding-anniversary";
+        const string coverUrl = "https://cdn.example.test/cover_1546_1030_hash.jpg";
+        const string galleryUrl = "https://cdn.example.test/gallery_1150_766_hash.jpg";
+        var handler = new DorcelFixtureHandler(
+            new Dictionary<string, string>
+            {
+                [sceneUrl] = $"""
+                    <html><body>
+                      <div class="player_container"><picture><source data-srcset="{coverUrl} 1x"></picture></div>
+                      <div class="photos"><a class="photo"><picture><source data-srcset="{galleryUrl} 1x"></picture></a></div>
+                    </body></html>
+                    """,
+            },
+            new Dictionary<int, string>());
+        using var client = new HttpClientTestScope(handler);
+        var provider = new SiteDorcelClub();
+
+        var images = (await provider.GetImages(new[] { 146, 0 }, new[] { Helper.Encode(sceneUrl) }, new Movie(), CancellationToken.None)).ToList();
+
+        Assert.Contains(images, image => image.Type == ImageType.Primary && image.Url == coverUrl);
+        Assert.Contains(images, image => image.Type == ImageType.Backdrop && image.Url == coverUrl + "#backdrop");
+        Assert.Contains(images, image => image.Type == ImageType.Backdrop && image.Url == galleryUrl);
     }
 
     private static string ActorPage(params string[] links)

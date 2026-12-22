@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Web;
@@ -454,12 +455,41 @@ namespace PhoenixAdult.Providers
                     continue;
                 }
 
+                scene.Name = NormalizeDialogName(scene.Name, siteName);
+
+                if (!string.IsNullOrEmpty(scene.ImageUrl))
+                {
+                    scene.ImageUrl = HttpUtility.HtmlDecode(scene.ImageUrl);
+                }
+
                 var label = $"[{siteName}] ";
                 if (!scene.Name.Contains(label, StringComparison.OrdinalIgnoreCase))
                 {
                     scene.Name = label + scene.Name;
                 }
             }
+        }
+
+        /// <summary>
+        /// Clean a site-provided dialog name: handlers repeat the site name and some emit HTML entities.
+        /// The release date is not part of the name; the dialog shows ProductionYear below it.
+        /// </summary>
+        internal static string NormalizeDialogName(string name, string siteName)
+        {
+            if (string.IsNullOrEmpty(name))
+            {
+                return name;
+            }
+
+            var normalized = Regex.Replace(HttpUtility.HtmlDecode(name).Trim(), @"\s+", " ");
+
+            var siteSuffix = $" [{siteName}]";
+            if (!string.IsNullOrEmpty(siteName) && normalized.EndsWith(siteSuffix, StringComparison.OrdinalIgnoreCase))
+            {
+                normalized = normalized.Substring(0, normalized.Length - siteSuffix.Length).TrimEnd();
+            }
+
+            return normalized;
         }
 
         /// <summary>

@@ -34,6 +34,34 @@ public class SearchResultLabelTests
     }
 
     [Fact]
+    public void AddSourcePrefix_CleansEntitiesAndRepeatedSiteSuffix()
+    {
+        TestInitializer.Init();
+
+        var results = new List<RemoteSearchResult>
+        {
+            new()
+            {
+                Name = "Max&#039;s wedding anniversary [Dorcel Club]",
+                PremiereDate = new DateTime(2026, 11, 26),
+                ProviderIds = { { "PhoenixAdult", "146#0#abc" } },
+            },
+        };
+
+        MovieProvider.AddSourcePrefix(results);
+
+        Assert.Equal("[Dorcel Club] Max's wedding anniversary", results[0].Name);
+    }
+
+    [Fact]
+    public void NormalizeDialogName_KeepsDateOutOfName()
+    {
+        var name = MovieProvider.NormalizeDialogName("Title [Site]", "Site");
+
+        Assert.Equal("Title", name);
+    }
+
+    [Fact]
     public void ParseSearchTitle_DropsCodeDateAndButtonText()
     {
         const string Html = "<a class=\"movie-box\"><div class=\"photo-info\"><span>Sample Title<br />"
