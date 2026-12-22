@@ -16,3 +16,8 @@ updates:
     directory: "/"
     schedule:
       interval: "daily"
+    groups:
+      # CodeQL refuses to run when its init/autobuild/analyze steps differ in version.
+      codeql-action:
+        patterns:
+          - "github/codeql-action*"
