@@ -247,6 +247,25 @@ namespace PhoenixAdult.Helpers.Utils
             }
         }
 
+        // Only set when the caller does not provide them.
+        private static void AddBrowserNavigationHeaders(HttpRequestMessage request)
+        {
+            AddIfMissing(request, "Accept-Language", "en-US,en;q=0.9");
+            AddIfMissing(request, "Sec-Fetch-Dest", "document");
+            AddIfMissing(request, "Sec-Fetch-Mode", "navigate");
+            AddIfMissing(request, "Sec-Fetch-Site", "none");
+            AddIfMissing(request, "Sec-Fetch-User", "?1");
+            AddIfMissing(request, "Upgrade-Insecure-Requests", "1");
+        }
+
+        private static void AddIfMissing(HttpRequestMessage request, string name, string value)
+        {
+            if (!request.Headers.Contains(name))
+            {
+                request.Headers.TryAddWithoutValidation(name, value);
+            }
+        }
+
         public static string GetUserAgent()
             => "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/110.0.0.0 Safari/537.36";
 
@@ -444,6 +463,10 @@ namespace PhoenixAdult.Helpers.Utils
                 using (request)
                 {
                     request.Headers.TryAddWithoutValidation("User-Agent", GetUserAgent());
+
+                    // Look like a browser navigation: several WAFs (Cloudflare) reject
+                    // requests that only carry a User-Agent.
+                    AddBrowserNavigationHeaders(request);
                     if (currentContent != null)
                     {
                         request.Content = currentContent;

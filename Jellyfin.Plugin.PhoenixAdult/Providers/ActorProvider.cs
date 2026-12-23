@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using System.Net;
@@ -53,69 +54,37 @@ namespace PhoenixAdult.Providers
                 searchName = Actors.ResolveWithJapaneseStyle(searchName);
             }
 
-            var collected = new List<RemoteSearchResult>();
-
-            foreach (var (siteName, group) in ActorProviders)
+            DateTime? searchDateObj = null;
+            if (searchInfo.PremiereDate.HasValue)
             {
-                var title = $"{siteName} {searchName}";
-                var siteNum = new int[] { group, 0 };
-
-                string actorName = Helper.GetClearTitle(title, siteName);
-
-                Logger.Info($"site: {siteNum[0]}:{siteNum[1]} ({siteName})");
-                Logger.Info($"actorName: {actorName}");
-
-                DateTime? searchDateObj = null;
-                if (searchInfo.PremiereDate.HasValue)
-                {
 #if __EMBY__
-                    searchDateObj = searchInfo.PremiereDate.Value.DateTime;
+                searchDateObj = searchInfo.PremiereDate.Value.DateTime;
 #else
-                    searchDateObj = searchInfo.PremiereDate.Value;
+                searchDateObj = searchInfo.PremiereDate.Value;
 #endif
-                }
+            }
 
-                var provider = Helper.GetProviderBySiteID(siteNum[0]);
-                if (provider == null)
+            // Sources run in parallel with a short per-source budget: one Cloudflare-walled
+            // site used to hold the whole request for 120 seconds.
+            var perSource = ActorProviders.Select(source => this.SearchSourceAsync(
+                source.SiteName, source.Group, searchName, searchDateObj, cancellationToken));
+            var sourceResults = await Task.WhenAll(perSource).ConfigureAwait(false);
+
+            var collected = new List<RemoteSearchResult>();
+            foreach (var source in sourceResults)
+            {
+                if (source.Results == null || source.Results.Count == 0)
                 {
                     continue;
                 }
 
-                Logger.Info($"provider: {provider}");
-
-                List<RemoteSearchResult> providerResults;
-                try
+                foreach (var scene in source.Results)
                 {
-                    providerResults = await provider.Search(SiteKey.FromLegacy(siteNum), actorName, searchDateObj, cancellationToken).ConfigureAwait(false);
-                }
-                catch (Exception e)
-                {
-                    Logger.Error($"Actor Search error: \"{e}\"");
-
-                    await Analytics.Send(
-                        new AnalyticsExeption
-                        {
-                            Request = title,
-                            SiteNum = siteNum,
-                            SearchTitle = actorName,
-                            ProviderName = provider.ToString(),
-                            Exception = e,
-                        }, cancellationToken).ConfigureAwait(false);
-                    continue;
+                    scene.ProviderIds[this.Name] = $"{source.SiteNum[0]}#{source.SiteNum[1]}#" + scene.ProviderIds[this.Name];
+                    scene.Name = (scene.Name ?? string.Empty).Trim();
                 }
 
-                if (providerResults == null || !providerResults.Any())
-                {
-                    continue;
-                }
-
-                foreach (var scene in providerResults)
-                {
-                    scene.ProviderIds[this.Name] = $"{siteNum[0]}#{siteNum[1]}#" + scene.ProviderIds[this.Name];
-                    scene.Name = scene.Name.Trim();
-                }
-
-                collected.AddRange(providerResults);
+                collected.AddRange(source.Results);
             }
 
             // Merge: dedupe by name (first source wins), then sort by similarity;
@@ -127,6 +96,66 @@ namespace PhoenixAdult.Providers
                 .ToList();
 
             return result;
+        }
+
+        // Babepedia needs ~40s behind Cloudflare when the clearance is cold; a shorter
+        // budget cut it off while it would have returned results.
+        private const int PerSourceTimeoutSeconds = 45;
+
+        private async Task<(List<RemoteSearchResult> Results, int[] SiteNum)> SearchSourceAsync(
+            string siteName,
+            int group,
+            string searchName,
+            DateTime? searchDate,
+            CancellationToken cancellationToken)
+        {
+            var siteNum = new[] { group, 0 };
+            var label = $"{siteName} ({siteNum[0]}:{siteNum[1]})";
+            var actorName = Helper.GetClearTitle($"{siteName} {searchName}", siteName);
+
+            Logger.Info($"site: {siteNum[0]}:{siteNum[1]} ({siteName})");
+            Logger.Info($"actorName: {actorName}");
+
+            var provider = Helper.GetProviderBySiteID(siteNum[0]);
+            if (provider == null)
+            {
+                return (new List<RemoteSearchResult>(), siteNum);
+            }
+
+            var elapsed = Stopwatch.StartNew();
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            cts.CancelAfter(TimeSpan.FromSeconds(PerSourceTimeoutSeconds));
+
+            try
+            {
+                // The token alone does nothing when the call is stuck on a connection or a
+                // FlareSolverr lock, so a timer races it as a hard deadline.
+                var search = provider.Search(SiteKey.FromLegacy(siteNum), actorName, searchDate, cts.Token);
+                var first = await Task.WhenAny(search, Task.Delay(TimeSpan.FromSeconds(PerSourceTimeoutSeconds), cancellationToken)).ConfigureAwait(false);
+
+                if (first != search)
+                {
+                    // Still running at the deadline: abandon it, its token is cancelled by cts.
+                    _ = search.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+                    Logger.Warning($"Actor source {label} still running after {PerSourceTimeoutSeconds}s, abandoned");
+                    return (new List<RemoteSearchResult>(), siteNum);
+                }
+
+                // It finished inside the deadline: the result, or the real reason it failed.
+                var results = await search.ConfigureAwait(false);
+                Logger.Debug($"Actor source {label} returned {results?.Count ?? 0} results in {elapsed.Elapsed.TotalSeconds:F1}s");
+                return (results, siteNum);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception e)
+            {
+                // A slow or blocked source must not fail the whole actor lookup.
+                Logger.Warning($"Actor source {label} failed after {elapsed.Elapsed.TotalSeconds:F1}s: {e.GetType().Name}: {e.Message}");
+                return (new List<RemoteSearchResult>(), siteNum);
+            }
         }
 
         public async Task<MetadataResult<Person>> GetMetadata(PersonLookupInfo info, CancellationToken cancellationToken)

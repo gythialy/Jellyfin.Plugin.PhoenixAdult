@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
@@ -71,13 +72,29 @@ namespace PhoenixAdult.Helpers.Utils
 
         public static async Task<string> Text(string url, CancellationToken cancellationToken, IDictionary<string, string> headers = null, IDictionary<string, string> cookies = null)
         {
-            using var http = await HTTP.Request(url, cancellationToken, headers, cookies).ConfigureAwait(false);
-            if (http.IsOK && !IsCloudflareChallenge(http.Content))
+            string content = null;
+            try
             {
-                return http.Content;
+                using var http = await HTTP.Request(url, cancellationToken, headers, cookies).ConfigureAwait(false);
+                if (http.IsOK && !IsCloudflareChallenge(http.Content))
+                {
+                    return http.Content;
+                }
+
+                content = http.Content;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception e)
+            {
+                // A challenge handler failure must not hide the API's own answer, if any.
+                Logger.Warning($"Request failed for '{LogRedaction.SanitizeUrl(url)}': {LogRedaction.SanitizeException(e)}");
             }
 
-            return await SafeFlareSolverr(url, cancellationToken).ConfigureAwait(false);
+            var solved = await SafeFlareSolverr(url, cancellationToken).ConfigureAwait(false);
+            return !string.IsNullOrEmpty(solved) ? solved : content;
         }
 
         public static async Task<JObject> Json(string url, CancellationToken cancellationToken, IDictionary<string, string> headers = null, IDictionary<string, string> cookies = null)
@@ -156,11 +173,45 @@ namespace PhoenixAdult.Helpers.Utils
             }
         }
 
+        // One challenge per host at a time, its page shared by the callers that wait for it.
+        // Without this, several Jellyfin requests queued on FlareSolverr's global lock and each
+        // waited for the others' challenges.
+        private static readonly ConcurrentDictionary<string, Lazy<Task<(string Page, DateTime ExpiresUtc)>>> ChallengeCache = new(StringComparer.OrdinalIgnoreCase);
+
+        private static readonly TimeSpan ChallengeTtl = TimeSpan.FromMinutes(10);
+
         private static async Task<string> SafeFlareSolverr(string url, CancellationToken cancellationToken)
         {
             try
             {
-                return await FlareSolverr.GetHtml(url, cancellationToken).ConfigureAwait(false);
+                var host = new Uri(url).Host;
+                var entry = ChallengeCache.GetOrAdd(host, _ => new Lazy<Task<(string Page, DateTime ExpiresUtc)>>(
+                    async () =>
+                    {
+                        // Not tied to one caller's token: everyone waiting shares this result.
+                        var page = await SolveOnce(host, url, CancellationToken.None).ConfigureAwait(false);
+                        return (page, DateTime.UtcNow.Add(ChallengeTtl));
+                    }));
+
+                (string Page, DateTime ExpiresUtc) result;
+                try
+                {
+                    result = await entry.Value.ConfigureAwait(false);
+                }
+                catch
+                {
+                    // A failed solve must not be cached: the next caller retries.
+                    ChallengeCache.TryRemove(host, out _);
+                    throw;
+                }
+
+                if (result.ExpiresUtc <= DateTime.UtcNow || string.IsNullOrEmpty(result.Page))
+                {
+                    ChallengeCache.TryRemove(host, out _);
+                    return null;
+                }
+
+                return result.Page;
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -177,6 +228,12 @@ namespace PhoenixAdult.Helpers.Utils
                 Logger.Warning($"FlareSolverr failed for '{LogRedaction.SanitizeUrl(url)}': {LogRedaction.SanitizeException(e)}");
                 return null;
             }
+        }
+
+        private static async Task<string> SolveOnce(string host, string url, CancellationToken cancellationToken)
+        {
+            Logger.Info($"FlareSolverr solving the challenge for '{host}' once");
+            return await FlareSolverr.GetHtml(url, cancellationToken).ConfigureAwait(false);
         }
     }
 }
