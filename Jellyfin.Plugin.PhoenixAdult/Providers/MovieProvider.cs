@@ -154,19 +154,27 @@ namespace PhoenixAdult.Providers
             }
 
             // ThePornDB is the fallback whenever it is configured: a broken or unsupported site
-            // still gets matched by its code.
+            // still gets matched by its code, and by the bare title when the code misses.
             if (!result.Any()
-                && !string.IsNullOrEmpty(detectedId)
                 && multiSearchConfig.UseMetadataAPI
                 && !string.IsNullOrEmpty(multiSearchConfig.MetadataAPIToken))
             {
-                // The site cannot be supported (or changed): ThePornDB still knows the code.
                 Logger.Info($"site search empty for '{detectedId}', falling back to ThePornDB");
-                var fallback = await this.SearchMultipleSourcesAsync(
-                    new[] { (48, 3) }, searchTitle, searchDateObj, searchInfo.Name, detectedId, fillThumbnails, timeoutSeconds: 30, cancellationToken).ConfigureAwait(false);
-                if (fallback.Any())
+                if (!string.IsNullOrEmpty(detectedId))
                 {
-                    result = fallback;
+                    result = await this.SearchSingleSourceAsync(
+                        (48, 3), detectedId, searchDateObj, fillThumbnails, timeoutSeconds: 30, cancellationToken).ConfigureAwait(false);
+                }
+
+                // The site name only helps the site's own search; ThePornDB matches the title.
+                var bareTitle = string.IsNullOrEmpty(resolved.SiteName)
+                    ? searchTitle
+                    : Helper.GetClearTitle(searchTitle, resolved.SiteName);
+                if (!result.Any() && !string.IsNullOrEmpty(bareTitle))
+                {
+                    Logger.Info($"ThePornDB found nothing for the code, searching title '{bareTitle}'");
+                    result = await this.SearchSingleSourceAsync(
+                        (48, 3), bareTitle, searchDateObj, fillThumbnails, timeoutSeconds: 30, cancellationToken).ConfigureAwait(false);
                 }
             }
 
@@ -524,6 +532,19 @@ namespace PhoenixAdult.Providers
         /// <summary>
         /// Query several sites for one code in parallel; a slow site does not affect the others.
         /// </summary>
+        private async Task<List<RemoteSearchResult>> SearchSingleSourceAsync(
+            (int Group, int Site) source,
+            string term,
+            DateTime? searchDate,
+            bool fillThumbnails,
+            int timeoutSeconds,
+            CancellationToken cancellationToken)
+        {
+            var results = await this.SearchMultipleSourcesAsync(
+                new[] { source }, term, searchDate, term, term, fillThumbnails, timeoutSeconds, cancellationToken).ConfigureAwait(false);
+            return results ?? new List<RemoteSearchResult>();
+        }
+
         private async Task<List<RemoteSearchResult>> SearchMultipleSourcesAsync(
             IReadOnlyList<(int Group, int Site)> sources,
             string searchTitle,

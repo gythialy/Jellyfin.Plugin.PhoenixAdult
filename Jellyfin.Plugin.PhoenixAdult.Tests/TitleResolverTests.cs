@@ -103,6 +103,19 @@ public class TitleResolverTests
     }
 
     [Fact]
+    public void FallbackTitle_DropsTheSiteName()
+    {
+        TestInitializer.Init();
+        var resolved = TitleResolver.Resolve("JavDB ABC-123", null, null, useFilePath: false, defaultSiteName: string.Empty);
+
+        // The fallback source is ThePornDB, so a site prefix would only narrow its search.
+        var bare = global::PhoenixAdult.Helpers.Helper.GetClearTitle(resolved.SearchTitle!, resolved.SiteName!);
+
+        Assert.DoesNotContain(resolved.SiteName!, bare, StringComparison.OrdinalIgnoreCase);
+        Assert.False(string.IsNullOrEmpty(bare));
+    }
+
+    [Fact]
     public void Format_Invariant()
     {
         Assert.Equal("2021-03-04", TitleResolver.Format(new DateTime(2021, 3, 4)));

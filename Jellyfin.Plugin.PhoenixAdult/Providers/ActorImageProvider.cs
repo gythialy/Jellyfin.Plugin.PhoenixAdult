@@ -70,6 +70,7 @@ namespace PhoenixAdult.Providers
             tasks.Add("IAFD", GetFromIAFD(name, cancellationToken));
             tasks.Add("Gfriends", GetFromGFriends(name, cancellationToken));
             tasks.Add("JavDB", GetFromJavDB(name, cancellationToken));
+            tasks.Add("ThePornDB", GetFromThePornDB(name, cancellationToken));
 
             var splitedName = name.Split();
             switch (Plugin.Instance.Configuration.JAVActorNamingStyle)
@@ -386,6 +387,56 @@ namespace PhoenixAdult.Providers
             }
 
             return image;
+        }
+
+        private static async Task<string> GetFromThePornDB(string name, CancellationToken cancellationToken)
+        {
+            if (string.IsNullOrEmpty(name) || string.IsNullOrEmpty(Plugin.Instance.Configuration.MetadataAPIToken))
+            {
+                return null;
+            }
+
+            var url = $"{Helper.GetSearchSearchURL(SiteKey.FromLegacy(new[] { 233, 0 }))}/performers?q={Uri.EscapeDataString(name)}";
+            var headers = new Dictionary<string, string>
+            {
+                { "Authorization", $"Bearer {Plugin.Instance.Configuration.MetadataAPIToken}" },
+                { "Accept", "application/json" },
+            };
+
+            // HTTP directly, not Fetcher: a token lets the API answer, and a Cloudflare challenge
+            // on this host cannot be solved anyway (FlareSolverr is blocked there).
+            JObject json = null;
+            try
+            {
+                using var http = await HTTP.Request(url, cancellationToken, headers).ConfigureAwait(false);
+                if (http.IsOK && !string.IsNullOrWhiteSpace(http.Content))
+                {
+                    json = JObject.Parse(http.Content);
+                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception e)
+            {
+                Logger.Debug($"ThePornDB actor image failed for '{name}': {e.GetType().Name}: {e.Message}");
+                return null;
+            }
+
+            if (!(json?["data"] is JArray performers) || performers.Count == 0)
+            {
+                return null;
+            }
+
+            // Exact name first; the API also returns fuzzy matches.
+            var match = performers
+                .OfType<JObject>()
+                .FirstOrDefault(o => string.Equals((string)o["name"], name, StringComparison.OrdinalIgnoreCase))
+                ?? (JObject)performers[0];
+
+            // face is a 500x500 crop of the poster, which is what a person image should be.
+            return (string)match["face"] ?? (string)match["image"];
         }
 
         /// <summary>
