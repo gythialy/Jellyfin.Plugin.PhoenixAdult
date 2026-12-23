@@ -17,7 +17,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class NetworkMylf : IProviderBase
+    internal class NetworkMylf : IProviderBase
     {
         private static readonly Dictionary<string, string[]> Genres = new Dictionary<string, string[]>
         {
@@ -142,11 +142,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             if (sceneID == null || siteNum == null)
             {
@@ -215,7 +211,7 @@ namespace PhoenixAdult.Sites
             }
             else
             {
-                if (DateTime.TryParseExact(sceneDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var sceneDateObj))
+                if (DateParser.TryParseExact(sceneDate, "yyyy-MM-dd") is DateTime sceneDateObj)
                 {
                     releaseDate = sceneDateObj;
                 }
@@ -399,7 +395,7 @@ namespace PhoenixAdult.Sites
             {
                 releaseDate = uploadDate;
             }
-            else if (DateTime.TryParseExact(sceneDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var dateFromID))
+            else if (DateParser.TryParseExact(sceneDate, "yyyy-MM-dd") is DateTime dateFromID)
             {
                 releaseDate = dateFromID;
             }

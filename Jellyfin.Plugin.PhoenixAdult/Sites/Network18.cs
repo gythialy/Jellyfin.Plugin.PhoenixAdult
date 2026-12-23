@@ -6,9 +6,6 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Providers;
@@ -22,7 +19,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class Network18 : IProviderBase
+    internal class Network18 : IProviderBase
     {
         private static readonly string SearchQuery = "query Search($query: String!) { search { search(input: {query: $query}) { result { type itemId name description images } } } }";
 
@@ -71,7 +68,7 @@ namespace PhoenixAdult.Sites
                     var item = new RemoteSearchResult
                     {
                         ProviderIds = { { Plugin.Instance.Name, curID } },
-                        Name = $"{sceneName} [{Helper.GetSearchSiteName(siteNum)}]",
+                        Name = $"{sceneName} [{Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum))}]",
                         SearchProviderName = Plugin.Instance.Name,
                     };
 
@@ -89,11 +86,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             string[] providerIds = Helper.Decode(sceneID[0]).Split('|');
             string videoId = providerIds[0];
@@ -117,10 +110,10 @@ namespace PhoenixAdult.Sites
 
             movie.Overview = summary;
 
-            string studio = Helper.GetSearchSiteName(siteNum);
+            string studio = Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum));
             movie.AddStudio(studio);
 
-            if (!string.IsNullOrEmpty(sceneDate) && DateTime.TryParse(sceneDate, out var premiereDate))
+            if (!string.IsNullOrEmpty(sceneDate) && DateParser.TryParseInvariant(sceneDate, out var premiereDate))
             {
                 movie.PremiereDate = premiereDate;
                 movie.ProductionYear = premiereDate.Year;
@@ -143,7 +136,7 @@ namespace PhoenixAdult.Sites
                 var actorPhotoData = await this.GetDataFromAPI(AssetQuery, "paths", actorPhotoPaths, siteNum, cancellationToken);
                 string actorPhotoURL = actorPhotoData?.SelectToken("data.asset.batch.result[0].serve.uri")?.ToString() ?? string.Empty;
 
-                ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actorName, Type = PersonKind.Actor, ImageUrl = actorPhotoURL });
+                ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actorName, Type = PlatformAdapter.Actor, ImageUrl = actorPhotoURL });
             }
 
             return result;
@@ -168,7 +161,7 @@ namespace PhoenixAdult.Sites
                 return images;
             }
 
-            string studio = Helper.GetSearchSiteName(siteNum);
+            string studio = Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum));
 
             var imagePaths = new List<string>
             {
@@ -211,14 +204,14 @@ namespace PhoenixAdult.Sites
 
         private async Task<JObject> GetDataFromAPI(string queryType, string variable, object query, int[] siteNum, CancellationToken cancellationToken)
         {
-            string siteName = Helper.GetSearchSiteName(siteNum);
+            string siteName = Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum));
             if (!ApiKeyDB.ContainsKey(siteName))
             {
                 return null;
             }
 
             string apiKey = ApiKeyDB[siteName][0];
-            string searchUrl = Helper.GetSearchSearchURL(siteNum);
+            string searchUrl = Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum));
 
             var variables = new Dictionary<string, object> { { variable, query } };
             var requestBody = new { query = queryType, variables };

@@ -5,9 +5,6 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Providers;
@@ -24,7 +21,7 @@ namespace PhoenixAdult.Sites
     /// The site search answers 503 to datacenter IPs, so Search tries the slug-based detail page first
     /// and only then the search page (a failure returns an empty result).
     /// </summary>
-    public class SiteDuga : IProviderBase
+    internal class SiteDuga : IProviderBase
     {
         private const string MoviePath = "/ppv/";
 
@@ -62,7 +59,7 @@ namespace PhoenixAdult.Sites
                 return result;
             }
 
-            var baseURL = Helper.GetSearchBaseURL(siteNum).TrimEnd('/');
+            var baseURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)).TrimEnd('/');
 
             // 1) A slug in the title goes straight to the detail page, bypassing the 503-prone search.
             foreach (var movieId in ResolveMovieIds(searchTitle))
@@ -77,14 +74,14 @@ namespace PhoenixAdult.Sites
                         return result;
                     }
                 }
-                catch (Exception e)
+                catch (Exception e) when (!cancellationToken.IsCancellationRequested)
                 {
                     Logger.Error($"[DUGA] Direct lookup failed for '{movieId}': {e.Message}");
                 }
             }
 
             // 2) Keyword search as a fallback (often 503; a failure means no results).
-            var searchURL = Helper.GetSearchSearchURL(siteNum);
+            var searchURL = Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum));
             if (string.IsNullOrEmpty(searchURL))
             {
                 return result;
@@ -133,7 +130,7 @@ namespace PhoenixAdult.Sites
                             result.AddRange(direct);
                         }
                     }
-                    catch (Exception e)
+                    catch (Exception e) when (!cancellationToken.IsCancellationRequested)
                     {
                         Logger.Error($"[DUGA] Search detail lookup failed for '{id}': {e.Message}");
                     }
@@ -170,7 +167,7 @@ namespace PhoenixAdult.Sites
                     }
                 }
             }
-            catch (Exception e)
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
                 Logger.Error($"[DUGA] Search failed for '{searchTitle}': {e.Message}");
             }
@@ -180,11 +177,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             if (siteNum == null || sceneID == null || sceneID.Length == 0)
             {
@@ -197,7 +190,7 @@ namespace PhoenixAdult.Sites
                 return result;
             }
 
-            var baseURL = Helper.GetSearchBaseURL(siteNum).TrimEnd('/');
+            var baseURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)).TrimEnd('/');
             if (!sceneURL.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
                 sceneURL = sceneURL.StartsWith("/", StringComparison.Ordinal)
@@ -328,13 +321,13 @@ namespace PhoenixAdult.Sites
                         break;
                 }
 
-                result.AddPerson(new PersonInfo { Name = actorName, Type = PersonKind.Actor });
+                result.AddPerson(new PersonInfo { Name = actorName, Type = PlatformAdapter.Actor });
             }
 
             var director = sceneData.SelectSingleText("//ul[@class='director']//li//a");
             if (!string.IsNullOrWhiteSpace(director))
             {
-                ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = director.Trim(), Type = PersonKind.Director });
+                ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = director.Trim(), Type = PlatformAdapter.Director });
             }
 
             foreach (var genreNode in sceneData.SelectNodesSafe("//ul[@class='categorylist']//li//a"))
@@ -410,7 +403,7 @@ namespace PhoenixAdult.Sites
                 return result;
             }
 
-            var baseURL = Helper.GetSearchBaseURL(siteNum).TrimEnd('/');
+            var baseURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)).TrimEnd('/');
             if (!sceneURL.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
                 sceneURL = sceneURL.StartsWith("/", StringComparison.Ordinal)
@@ -423,7 +416,7 @@ namespace PhoenixAdult.Sites
             {
                 sceneData = await Fetcher.Html(sceneURL, cancellationToken).ConfigureAwait(false);
             }
-            catch (Exception e)
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
                 Logger.Error($"[DUGA] GetImages failed for '{sceneURL}': {e.Message}");
             }

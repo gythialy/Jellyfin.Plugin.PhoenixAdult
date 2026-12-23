@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
 using HtmlAgilityPack;
@@ -23,13 +25,39 @@ namespace PhoenixAdult.Helpers.Utils
             "Enable JavaScript and cookies to continue",
         };
 
-        public static async Task<HtmlNode> Html(string url, CancellationToken cancellationToken, IDictionary<string, string> headers = null, IDictionary<string, string> cookies = null)
+        /// <summary>
+        /// Fetch a page as HTML: direct request first, FlareSolverr on a Cloudflare challenge.
+        /// This is the only page entry point sites should call.
+        /// </summary>
+        /// <param name="url">Page URL.</param>
+        /// <param name="cancellationToken">Cancellation token.</param>
+        /// <param name="headers">Extra request headers.</param>
+        /// <param name="cookies">Cookies to send.</param>
+        /// <param name="additionalSuccessStatusCodes">Status codes to treat as success (redirect pages with a body).</param>
+        /// <returns>The parsed document; an empty document when nothing could be fetched.</returns>
+        public static async Task<HtmlNode> Html(string url, CancellationToken cancellationToken, IDictionary<string, string> headers = null, IDictionary<string, string> cookies = null, params HttpStatusCode[] additionalSuccessStatusCodes)
         {
-            var html = await HTML.ElementFromURL(url, cancellationToken, WithHtmlAccept(headers), cookies).ConfigureAwait(false);
+            HtmlNode html;
+            bool isOk;
+            try
+            {
+                (html, _, isOk) = await HTML.ElementFromURLWithStatus(url, cancellationToken, WithHtmlAccept(headers), cookies, additionalSuccessStatusCodes).ConfigureAwait(false);
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                // E.g. ClearanceHandler rejecting FlareSolverr's cookies: try FlareSolverr directly below
+                // instead of failing the whole page.
+                Logger.Warning($"Direct request failed for '{LogRedaction.SanitizeUrl(url)}': {LogRedaction.SanitizeException(e)}");
+                html = new HtmlDocument().DocumentNode;
+                isOk = false;
+            }
+
             var text = GetHtmlText(html);
 
             // Direct request failed or hit the challenge: use FlareSolverr.
-            if (string.IsNullOrEmpty(text) || IsCloudflareChallenge(text))
+            // A Cloudflare edge error (520-524) also qualifies: it comes with a tiny body
+            // ("error code: 520") that no challenge marker matches.
+            if (!isOk || string.IsNullOrEmpty(text) || IsCloudflareChallenge(text))
             {
                 var solved = await SafeFlareSolverr(url, cancellationToken).ConfigureAwait(false);
                 if (!string.IsNullOrEmpty(solved) && !IsCloudflareChallenge(solved))
@@ -70,6 +98,11 @@ namespace PhoenixAdult.Helpers.Utils
             }
         }
 
+        // A challenge page always carries Cloudflare's interstitial script; a normal page can
+        // mention "challenge-platform" in its own scripts, so one marker is not enough.
+        // Real interstitials measured between 5 KB and 27 KB, so no length cut-off is used.
+        private static readonly string[] ChallengeScriptMarkers = { "__cf_chl", "cf_chl_opt", "cf-chl-" };
+
         public static bool IsCloudflareChallenge(string content)
         {
             if (string.IsNullOrEmpty(content))
@@ -77,15 +110,14 @@ namespace PhoenixAdult.Helpers.Utils
                 return false;
             }
 
-            foreach (var marker in CloudflareMarkers)
+            var hasMarker = CloudflareMarkers.Any(m => content.Contains(m, StringComparison.OrdinalIgnoreCase));
+            if (!hasMarker)
             {
-                if (content.Contains(marker, StringComparison.OrdinalIgnoreCase))
-                {
-                    return true;
-                }
+                return false;
             }
 
-            return false;
+            return ChallengeScriptMarkers.Any(m => content.Contains(m, StringComparison.OrdinalIgnoreCase))
+                || !content.Contains("<body", StringComparison.OrdinalIgnoreCase);
         }
 
         private static IDictionary<string, string> WithHtmlAccept(IDictionary<string, string> headers)
@@ -140,8 +172,10 @@ namespace PhoenixAdult.Helpers.Utils
             }
             catch (Exception e)
             {
-                Logger.Error($"FlareSolverr failed for '{LogRedaction.SanitizeUrl(url)}': {LogRedaction.SanitizeException(e)}");
-                throw;
+                // FlareSolverr is a best-effort bypass; a missing or broken instance must not
+                // fail a request the direct path can still serve.
+                Logger.Warning($"FlareSolverr failed for '{LogRedaction.SanitizeUrl(url)}': {LogRedaction.SanitizeException(e)}");
+                return null;
             }
         }
     }

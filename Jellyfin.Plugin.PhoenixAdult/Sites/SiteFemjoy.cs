@@ -6,9 +6,6 @@ using System.Net.Http;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Providers;
@@ -20,7 +17,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class SiteFemjoy : IProviderBase
+    internal class SiteFemjoy : IProviderBase
     {
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
@@ -105,7 +102,7 @@ namespace PhoenixAdult.Sites
                     result.Add(new RemoteSearchResult
                     {
                         ProviderIds = { { Plugin.Instance.Name, curId } },
-                        Name = $"{title} - {actor} [{Helper.GetSearchSiteName(siteNum)}] {releaseDate}".Trim(),
+                        Name = $"{title} - {actor} [{Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum))}] {releaseDate}".Trim(),
                         ImageUrl = imageMatch.Success ? imageMatch.Groups[1].Value : string.Empty,
                         SearchProviderName = Plugin.Instance.Name,
                     });
@@ -117,11 +114,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             if (sceneID == null)
             {
@@ -192,7 +185,7 @@ namespace PhoenixAdult.Sites
                 result.AddPerson(new PersonInfo
                 {
                     Name = actorName,
-                    Type = PersonKind.Actor,
+                    Type = PlatformAdapter.Actor,
                 });
             }
 

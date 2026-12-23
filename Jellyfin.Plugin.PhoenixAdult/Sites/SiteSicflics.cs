@@ -7,9 +7,6 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using HtmlAgilityPack;
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Providers;
@@ -21,13 +18,13 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class SiteSicflics : IProviderBase
+    internal class SiteSicflics : IProviderBase
     {
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
             var result = new List<RemoteSearchResult>();
             var encodedTitle = searchTitle.Replace(" ", "+").ToLower();
-            var url = Helper.GetSearchSearchURL(siteNum) + encodedTitle + "/page1.html";
+            var url = Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum)) + encodedTitle + "/page1.html";
 
             var http = await HTTP.Request(url, cancellationToken);
             if (http.IsOK)
@@ -90,7 +87,7 @@ namespace PhoenixAdult.Sites
                             DateTime? releaseDateObj = null;
                             if (dateNode != null)
                             {
-                                if (DateTime.TryParse(dateNode.InnerText.Trim(), out var date))
+                                if (DateParser.TryParseInvariant(dateNode.InnerText.Trim(), out var date))
                                 {
                                     releaseDateObj = date;
                                 }
@@ -108,7 +105,7 @@ namespace PhoenixAdult.Sites
                             {
                                 if (!imgUrl.StartsWith("http"))
                                 {
-                                    imgUrl = Helper.GetSearchBaseURL(siteNum) + imgUrl;
+                                    imgUrl = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + imgUrl;
                                 }
 
                                 res.ImageUrl = imgUrl;
@@ -125,11 +122,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
             var movie = (Movie)result.Item;
 
             var idParts = sceneID[0].Split('|');
@@ -137,7 +130,7 @@ namespace PhoenixAdult.Sites
             var encodedDesc = idParts.Length > 1 ? idParts[1] : string.Empty;
             var encodedImg = idParts.Length > 2 ? idParts[2] : string.Empty;
 
-            var pageURL = Helper.GetSearchBaseURL(siteNum) + "v6/v6.pop.php?id=" + realSceneID;
+            var pageURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + "v6/v6.pop.php?id=" + realSceneID;
 
             var http = await HTTP.Request(pageURL, cancellationToken);
             if (!http.IsOK)
@@ -159,13 +152,13 @@ namespace PhoenixAdult.Sites
             }
 
             movie.AddStudio("Sicflics");
-            movie.AddCollection(Helper.GetSearchSiteName(siteNum));
+            movie.AddCollection(Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum)));
 
             var dateNode = doc.DocumentNode.SelectSingleNode("//span[@title='Date Added']");
             if (dateNode != null)
             {
                 var dateText = dateNode.InnerText.Split(':').LastOrDefault()?.Trim();
-                if (DateTime.TryParse(dateText, out var date))
+                if (DateParser.TryParseInvariant(dateText, out var date))
                 {
                     movie.PremiereDate = date;
                     movie.ProductionYear = date.Year;
@@ -192,7 +185,7 @@ namespace PhoenixAdult.Sites
                     var actorName = split[1].Trim();
                     if (!string.IsNullOrEmpty(actorName))
                     {
-                        ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actorName, Type = PersonKind.Actor });
+                        ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actorName, Type = PlatformAdapter.Actor });
                     }
                 }
             }
@@ -213,7 +206,7 @@ namespace PhoenixAdult.Sites
                 {
                     if (!imgUrl.StartsWith("http"))
                     {
-                        imgUrl = Helper.GetSearchBaseURL(siteNum) + imgUrl;
+                        imgUrl = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + imgUrl;
                     }
 
                     images.Add(new RemoteImageInfo { Url = imgUrl });

@@ -23,76 +23,27 @@ namespace PhoenixAdult.Helpers
 {
     internal static class Helper
     {
+        // Typed overloads: sites pass a SiteKey, the int[] form stays for the provider interface.
+        // Name falls back to the first site that has one (site 0 may have been removed).
+        public static string GetSearchSiteName(SiteKey site)
+            => SiteInfo.From(Database.SiteList, site).Name;
+
+        // Falls back to the first site in the group that has a URL.
+        public static string GetSearchBaseURL(SiteKey site)
+            => SiteInfo.From(Database.SiteList, site).BaseUrl;
+
+        // Falls back to the first site that has a search URL; relative URLs are resolved against the base URL.
+        public static string GetSearchSearchURL(SiteKey site)
+            => SiteInfo.From(Database.SiteList, site).SearchUrl;
+
         public static string GetSearchSiteName(int[] siteNum)
-        {
-            if (siteNum == null)
-            {
-                return string.Empty;
-            }
-
-            string siteName = Database.SiteList.Sites[siteNum[0]][siteNum[1]][0];
-            if (string.IsNullOrEmpty(siteName))
-            {
-                // First site that exists in the group (site 0 may have been removed).
-                siteName = Database.SiteList.Sites[siteNum[0]].First().Value[0];
-            }
-
-            return siteName;
-        }
+            => siteNum == null ? string.Empty : GetSearchSiteName(SiteKey.FromLegacy(siteNum));
 
         public static string GetSearchBaseURL(int[] siteNum)
-        {
-            string url = string.Empty;
-
-            if (siteNum == null)
-            {
-                return url;
-            }
-
-            if (!string.IsNullOrEmpty(Database.SiteList.Sites[siteNum[0]][siteNum[1]].ElementAtOrDefault(1)))
-            {
-                url = Database.SiteList.Sites[siteNum[0]][siteNum[1]][1];
-            }
-            else
-            {
-                // First site in the group that has a URL.
-                var fallback = Database.SiteList.Sites[siteNum[0]].FirstOrDefault(o => o.Value.ElementAtOrDefault(1) != null);
-                url = fallback.Value?.ElementAtOrDefault(1) ?? string.Empty;
-            }
-
-            return url;
-        }
+            => siteNum == null ? string.Empty : GetSearchBaseURL(SiteKey.FromLegacy(siteNum));
 
         public static string GetSearchSearchURL(int[] siteNum)
-        {
-            string url = string.Empty;
-
-            if (siteNum == null)
-            {
-                return url;
-            }
-
-            if (!string.IsNullOrEmpty(Database.SiteList.Sites[siteNum[0]][siteNum[1]].ElementAtOrDefault(2)))
-            {
-                url = Database.SiteList.Sites[siteNum[0]][siteNum[1]][2];
-            }
-            else
-            {
-                // First site that has a search URL (site 0 may be gone, so no First()).
-                var fallback = Database.SiteList.Sites[siteNum[0]].FirstOrDefault(o => !string.IsNullOrEmpty(o.Value.ElementAtOrDefault(2)));
-                url = fallback.Value?.ElementAtOrDefault(2) ?? string.Empty;
-            }
-
-            if (!string.IsNullOrEmpty(url))
-            {
-                if (!url.StartsWith("http", StringComparison.OrdinalIgnoreCase))
-                {
-                    url = GetSearchBaseURL(siteNum) + url;
-                }
-            }
-
-            return url;
-        }
+            => siteNum == null ? string.Empty : GetSearchSearchURL(SiteKey.FromLegacy(siteNum));
 
         public static string Encode(string text)
             => Base58.EncodePlain(Encoding.UTF8.GetBytes(text));
@@ -100,43 +51,43 @@ namespace PhoenixAdult.Helpers
         public static string Decode(string base64Text)
             => Encoding.UTF8.GetString(Base58.DecodePlain(base64Text) ?? Array.Empty<byte>());
 
+        // Normalised site names, longest first: the old scan took the longest prefix match,
+        // and the order also makes the first StartsWith hit the right one.
+        private static volatile (int[] SiteNum, string ClearName)[] siteNameIndex;
+
+        private static (int[] SiteNum, string ClearName)[] SiteNameIndex
+            => siteNameIndex ??= BuildSiteNameIndex();
+
+        // Rebuilt by Database.LoadAll after the data changed.
+        public static void ResetSiteIndex() => siteNameIndex = null;
+
+        private static (int[] SiteNum, string ClearName)[] BuildSiteNameIndex()
+            => Database.SiteList.Sites
+                .Where(g => !(Database.SiteList.SiteIDList.TryGetValue(g.Key, out var handler)
+                    && handler.StartsWith("Actor", StringComparison.OrdinalIgnoreCase)))
+                .SelectMany(g => g.Value
+                    .Where(s => !string.IsNullOrEmpty(s.Value[0]))
+                    .Select(s => (SiteNum: new int[2] { g.Key, s.Key }, ClearName: NormalizeSiteName(s.Value[0]))))
+                .Where(o => o.ClearName.Length > 0)
+                .OrderByDescending(o => o.ClearName.Length)
+                .ToArray();
+
+        private static string NormalizeSiteName(string siteName)
+            => RegexCache.Get(@"\W").Replace(siteName, string.Empty);
+
         public static (int[] siteNum, string siteName) GetSiteFromTitle(string title)
         {
-            var clearName = Regex.Replace(title, @"\W", string.Empty);
-            var possibleSites = new Dictionary<int[], string>();
+            var clearName = RegexCache.Get(@"\W").Replace(title, string.Empty);
 
-            foreach (var siteGroup in Database.SiteList.Sites)
+            foreach (var site in SiteNameIndex)
             {
-                if (Database.SiteList.SiteIDList.TryGetValue(siteGroup.Key, out var handler)
-                    && handler.StartsWith("Actor", StringComparison.OrdinalIgnoreCase))
+                if (clearName.StartsWith(site.ClearName, StringComparison.OrdinalIgnoreCase))
                 {
-                    // Actor-only sources are never movie sites; their name can collide with a network site (ThePornDB).
-                    continue;
-                }
-
-                foreach (var siteData in siteGroup.Value)
-                {
-                    var siteName = siteData.Value[0];
-
-                    if (!string.IsNullOrEmpty(siteName))
-                    {
-                        var clearSite = Regex.Replace(siteName, @"\W", string.Empty);
-                        if (clearName.StartsWith(clearSite, StringComparison.OrdinalIgnoreCase))
-                        {
-                            possibleSites.Add(new int[2] { siteGroup.Key, siteData.Key }, clearSite);
-                        }
-                    }
+                    return (site.SiteNum, site.ClearName);
                 }
             }
 
-            (int[], string) result = (null, null);
-            if (possibleSites.Any())
-            {
-                var site = possibleSites.OrderByDescending(o => o.Value.Length).First();
-                result = (site.Key, site.Value);
-            }
-
-            return result;
+            return (null, null);
         }
 
         public static string GetClearTitle(string title, string siteName = "")
@@ -241,7 +192,8 @@ namespace PhoenixAdult.Helpers
 
             foreach (var abbrieviation in Database.SiteList.Abbrieviations)
             {
-                var regex = new Regex(abbrieviation.Key + " ", RegexOptions.IgnoreCase);
+                // Keys are regexes by design (leading ^ anchors, '.' wildcards in a few).
+                var regex = RegexCache.Get(abbrieviation.Key + " ", RegexOptions.IgnoreCase);
                 if (regex.IsMatch(newTitle))
                 {
                     newTitle = regex.Replace(newTitle, abbrieviation.Value + " ", 1);
@@ -255,14 +207,7 @@ namespace PhoenixAdult.Helpers
         }
 
         public static IProviderBase GetProviderBySiteID(int siteID)
-        {
-            if (Database.SiteList.SiteIDList != null && Database.SiteList.SiteIDList.ContainsKey(siteID))
-            {
-                return GetBaseSiteByName(Database.SiteList.SiteIDList[siteID]);
-            }
-
-            return null;
-        }
+            => ProviderFactory.Create(siteID);
 
         public static IProviderBase GetBaseSiteByName(string name)
         {
@@ -281,11 +226,11 @@ namespace PhoenixAdult.Helpers
         {
             var result = new List<RemoteSearchResult>();
 
-            var sceneData = await provider.Update(siteNum, sceneID, cancellationToken).ConfigureAwait(false);
+            var sceneData = await provider.Update(SiteKey.FromLegacy(siteNum), sceneID, cancellationToken).ConfigureAwait(false);
             if (!string.IsNullOrEmpty(sceneData.Item.Name))
             {
                 sceneData.Item.ProviderIds[Plugin.Instance.Name] = string.Join("#", sceneID);
-                var posters = (await provider.GetImages(siteNum, sceneID, sceneData.Item, cancellationToken).ConfigureAwait(false)).Where(o => o.Type == ImageType.Primary);
+                var posters = (await provider.GetImages(SiteKey.FromLegacy(siteNum), sceneID, sceneData.Item, cancellationToken).ConfigureAwait(false)).Where(o => o.Type == ImageType.Primary);
 
                 var res = new RemoteSearchResult
                 {
@@ -701,7 +646,7 @@ namespace PhoenixAdult.Helpers
             var wordList = s.Split(' ').ToList();
             var final = new List<string>();
 
-            var pattern = new Regex(@"\W");
+            var pattern = RegexCache.Get(@"\W");
             var firstWord = ParseWord(wordList[0]);
             var cleanFirstWord = pattern.Replace(firstWord, string.Empty);
             if (cleanFirstWord.Length > 1)
@@ -733,7 +678,7 @@ namespace PhoenixAdult.Helpers
             var upperExceptions = new List<string> { "bbc", "xxx", "bbw", "bf", "bff", "bts", "pov", "dp", "gf", "bj", "wtf", "cfnm", "bwc", "fm", "tv", "ai", "hd", "milf", "gilf", "dilf", "dtf", "zz", "xxxl", "usa", "nsa", "hr", "ii", "iii", "iv", "bbq", "avn", "xtc", "atv", "joi", "rpg", "wunf", "uk", "asap", "sss", "nf", "pawg" };
             var symbolsClean = new List<char> { '-', '/', '.', '+', '\'' };
 
-            var pattern = new Regex(@"\W");
+            var pattern = RegexCache.Get(@"\W");
             var cleanWord = pattern.Replace(word, string.Empty);
 
             if (symbolsClean.Any(s => word.Contains(s)))

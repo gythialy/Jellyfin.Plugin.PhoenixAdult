@@ -68,7 +68,7 @@ public class MetatubePortSmokeTests
 
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(120));
 
-        var results = await provider.Search(siteNum, term, null, timeout.Token).ConfigureAwait(false);
+        var results = await provider.Search(siteNum, term, null, timeout.Token);
         if (results.Count < minResults)
         {
             if (allowZero)
@@ -96,7 +96,7 @@ public class MetatubePortSmokeTests
         var parts = rawId.Split('#');
         var sceneID = parts.Length >= 3 ? parts.Skip(2).ToArray() : new[] { rawId };
 
-        var meta = await provider.Update(siteNum, sceneID, timeout.Token).ConfigureAwait(false);
+        var meta = await provider.Update(siteNum, sceneID, timeout.Token);
         if (meta?.Item == null || string.IsNullOrEmpty(meta.Item.Name))
         {
             if (allowZero)
@@ -108,7 +108,7 @@ public class MetatubePortSmokeTests
             throw new XunitException($"{handler}::{site} Update 未产出元数据（Name 为空）");
         }
 
-        var images = (await provider.GetImages(siteNum, sceneID, meta.Item, timeout.Token).ConfigureAwait(false)).ToList();
+        var images = (await provider.GetImages(siteNum, sceneID, meta.Item, timeout.Token)).ToList();
         if (images.Count == 0 || images.All(i => string.IsNullOrEmpty(i.Url)))
         {
             if (allowZero)
@@ -122,7 +122,7 @@ public class MetatubePortSmokeTests
 
         var imageUrl = images.First(i => !string.IsNullOrEmpty(i.Url)).Url;
         using var head = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var check = await HTTP.Request(imageUrl, HttpMethod.Head, head.Token).ConfigureAwait(false);
+        var check = await HTTP.Request(imageUrl, HttpMethod.Head, head.Token);
         if (!check.IsOK && check.StatusCode != System.Net.HttpStatusCode.MethodNotAllowed && check.StatusCode != System.Net.HttpStatusCode.Forbidden)
         {
             throw new XunitException($"{handler}::{site} 图片不可达：{imageUrl} ({(int)check.StatusCode})");

@@ -14,10 +14,6 @@ using Newtonsoft.Json.Linq;
 using PhoenixAdult.Helpers;
 using PhoenixAdult.Helpers.Utils;
 
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
-
 namespace PhoenixAdult.Sites
 {
     /// <summary>
@@ -25,7 +21,7 @@ namespace PhoenixAdult.Sites
     /// GraphQL API. The scene id is the dmm content_id,
     /// derived from the code by padding to three or five digits.
     /// </summary>
-    public class SiteFanza : IProviderBase
+    internal class SiteFanza : IProviderBase
     {
         private const string GraphqlUrl = "https://api.video.dmm.co.jp/graphql";
 
@@ -459,11 +455,7 @@ fragment basketCountFragment on Query {
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             if (sceneID == null || sceneID.Length == 0)
             {
@@ -518,7 +510,7 @@ fragment basketCountFragment on Query {
                 var name = (string)actress["name"];
                 if (!string.IsNullOrEmpty(name))
                 {
-                    ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = name, Type = PersonKind.Actor });
+                    ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = name, Type = PlatformAdapter.Actor });
                 }
             }
 

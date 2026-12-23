@@ -77,7 +77,7 @@ namespace PhoenixAdult.Helpers.Utils
                     {
                         try
                         {
-                            matched = Regex.IsMatch(label, route.LabelRegex, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+                            matched = RegexCache.Get(route.LabelRegex, RegexOptions.IgnoreCase).IsMatch(label);
                         }
                         catch (ArgumentException)
                         {

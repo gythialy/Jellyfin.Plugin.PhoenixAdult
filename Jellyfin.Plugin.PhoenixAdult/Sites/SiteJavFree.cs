@@ -20,7 +20,7 @@ namespace PhoenixAdult.Sites
     /// The search only accepts "FC2-PPV-{num}",
     /// so this is a supplementary source for FC2 codes only.
     /// </summary>
-    public class SiteJavFree : IProviderBase
+    internal class SiteJavFree : IProviderBase
     {
         private const string Fc2Prefix = "FC2-PPV-";
 
@@ -59,13 +59,13 @@ namespace PhoenixAdult.Sites
                 return result;
             }
 
-            var searchURL = Helper.GetSearchSearchURL(siteNum);
+            var searchURL = Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum));
             if (string.IsNullOrEmpty(searchURL))
             {
                 return result;
             }
 
-            var baseURL = Helper.GetSearchBaseURL(siteNum).TrimEnd('/');
+            var baseURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)).TrimEnd('/');
 
             try
             {
@@ -111,7 +111,7 @@ namespace PhoenixAdult.Sites
                     result.Add(res);
                 }
             }
-            catch (Exception e)
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
                 Logger.Error($"[JavFree] Search failed for '{searchTitle}': {e.Message}");
             }
@@ -121,11 +121,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             if (siteNum == null || sceneID == null || sceneID.Length == 0)
             {
@@ -138,7 +134,7 @@ namespace PhoenixAdult.Sites
                 return result;
             }
 
-            var baseURL = Helper.GetSearchBaseURL(siteNum).TrimEnd('/');
+            var baseURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)).TrimEnd('/');
             if (!sceneURL.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
                 sceneURL = sceneURL.StartsWith("/", StringComparison.Ordinal)
@@ -228,7 +224,7 @@ namespace PhoenixAdult.Sites
                 return result;
             }
 
-            var baseURL = Helper.GetSearchBaseURL(siteNum).TrimEnd('/');
+            var baseURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)).TrimEnd('/');
             if (!sceneURL.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
                 sceneURL = sceneURL.StartsWith("/", StringComparison.Ordinal)
@@ -241,7 +237,7 @@ namespace PhoenixAdult.Sites
             {
                 sceneData = await Fetcher.Html(sceneURL, cancellationToken).ConfigureAwait(false);
             }
-            catch (Exception e)
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
                 Logger.Error($"[JavFree] GetImages failed for '{sceneURL}': {e.Message}");
             }

@@ -178,6 +178,9 @@ namespace PhoenixAdult.Configuration
             configuration.ProxyLogin = configuration.ProxyLogin.Trim();
             configuration.ProxyPassword = configuration.ProxyPassword.Trim();
 
+            // Proxy, FlareSolverr and caching are baked into the HTTP clients; rebuild them.
+            Helpers.Utils.HTTP.Reset();
+
             Plugin.Instance.SaveConfiguration(configuration);
         }
 #endif

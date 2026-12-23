@@ -14,12 +14,12 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class SiteMormonGirlz : IProviderBase
+    internal class SiteMormonGirlz : IProviderBase
     {
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
             var result = new List<RemoteSearchResult>();
-            var searchURL = Helper.GetSearchSearchURL(siteNum) + searchTitle.Replace(" ", "+");
+            var searchURL = Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum)) + searchTitle.Replace(" ", "+");
             var http = await HTTP.Request(searchURL, cancellationToken);
             if (http.IsOK)
             {
@@ -45,7 +45,7 @@ namespace PhoenixAdult.Sites
 
                     var date = searchResult.SelectSingleNode(".//time[@class='entry-date']").GetAttributeValue("datetime", string.Empty).Trim();
                     var releaseDate = string.Empty;
-                    if (DateTime.TryParse(date, out var parsedDate))
+                    if (DateParser.TryParseInvariant(date, out var parsedDate))
                     {
                         releaseDate = parsedDate.ToString("yyyy-MM-dd");
                     }
@@ -64,11 +64,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
             var movie = (Movie)result.Item;
             var sceneURL = Helper.Decode(sceneID[0]);
             var http = await HTTP.Request(sceneURL, cancellationToken);
@@ -86,7 +82,7 @@ namespace PhoenixAdult.Sites
             movie.AddCollection("MormonGirlz");
 
             var dateNode = doc.DocumentNode.SelectSingleNode("//meta[@property='article:published_time']");
-            if (dateNode != null && DateTime.TryParse(dateNode.GetAttributeValue("content", string.Empty).Trim(), out var parsedDate))
+            if (dateNode != null && DateParser.TryParseInvariant(dateNode.GetAttributeValue("content", string.Empty).Trim(), out var parsedDate))
             {
                 movie.PremiereDate = parsedDate;
                 movie.ProductionYear = parsedDate.Year;

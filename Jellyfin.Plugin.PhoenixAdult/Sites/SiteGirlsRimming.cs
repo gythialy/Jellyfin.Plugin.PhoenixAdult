@@ -5,9 +5,6 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using HtmlAgilityPack;
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Providers;
@@ -19,12 +16,12 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class SiteGirlsRimming : IProviderBase
+    internal class SiteGirlsRimming : IProviderBase
     {
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
             var result = new List<RemoteSearchResult>();
-            string directUrl = $"{Helper.GetSearchSearchURL(siteNum)}{searchTitle.ToLower().Replace(' ', '-')}.html";
+            string directUrl = $"{Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum))}{searchTitle.ToLower().Replace(' ', '-')}.html";
             var searchResults = new List<string> { directUrl };
 
             var googleResults = await WebSearch.GetSearchResults(searchTitle, siteNum, cancellationToken);
@@ -54,17 +51,13 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             string[] providerIds = sceneID[0].Split('|');
             string sceneUrl = Helper.Decode(providerIds[0]);
             if (!sceneUrl.StartsWith("http"))
             {
-                sceneUrl = Helper.GetSearchBaseURL(siteNum) + sceneUrl;
+                sceneUrl = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneUrl;
             }
 
             string sceneDate = providerIds.Length > 1 ? providerIds[1] : null;
@@ -83,10 +76,10 @@ namespace PhoenixAdult.Sites
             movie.Overview = detailsPageElements.SelectSingleNode("//meta[@name='description']")?.GetAttributeValue("content", string.Empty);
             movie.AddStudio("Girls Rimming");
 
-            string tagline = Helper.GetSearchSiteName(siteNum);
+            string tagline = Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum));
             movie.AddStudio(tagline);
 
-            if (!string.IsNullOrEmpty(sceneDate) && DateTime.TryParse(sceneDate, out var parsedDate))
+            if (!string.IsNullOrEmpty(sceneDate) && DateParser.TryParseInvariant(sceneDate, out var parsedDate))
             {
                 movie.PremiereDate = parsedDate;
                 movie.ProductionYear = parsedDate.Year;
@@ -100,7 +93,7 @@ namespace PhoenixAdult.Sites
                     if (genre.Contains(" Id "))
                     {
                         string actorName = genre.Split(new[] { " Id " }, StringSplitOptions.None)[0].Trim();
-                        string actorPageUrl = $"{Helper.GetSearchBaseURL(siteNum)}/tour/models/{actorName.ToLower().Replace(' ', '-')}.html";
+                        string actorPageUrl = $"{Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))}/tour/models/{actorName.ToLower().Replace(' ', '-')}.html";
                         var actorHttp = await HTTP.Request(actorPageUrl, HttpMethod.Get, cancellationToken);
                         if (!actorHttp.IsOK)
                         {
@@ -119,7 +112,7 @@ namespace PhoenixAdult.Sites
                             actorPhotoUrl = actorPage.SelectSingleNode("//div[contains(@class, 'model_picture')]//img")?.GetAttributeValue("src0_3x", string.Empty);
                         }
 
-                        ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actorName, Type = PersonKind.Actor, ImageUrl = actorPhotoUrl });
+                        ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actorName, Type = PlatformAdapter.Actor, ImageUrl = actorPhotoUrl });
                     }
                     else
                     {
@@ -139,7 +132,7 @@ namespace PhoenixAdult.Sites
             string sceneUrl = Helper.Decode(sceneID[0].Split('|')[0]);
             if (!sceneUrl.StartsWith("http"))
             {
-                sceneUrl = Helper.GetSearchBaseURL(siteNum) + sceneUrl;
+                sceneUrl = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneUrl;
             }
 
             var httpResult = await HTTP.Request(sceneUrl, HttpMethod.Get, cancellationToken);

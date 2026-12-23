@@ -15,7 +15,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class SiteSheSeducedMe : IProviderBase
+    internal class SiteSheSeducedMe : IProviderBase
     {
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
@@ -27,9 +27,9 @@ namespace PhoenixAdult.Sites
 
             searchTitle = searchTitle.Replace(" ", "+", StringComparison.OrdinalIgnoreCase)
                 .Replace("'", string.Empty, StringComparison.OrdinalIgnoreCase);
-            var url = Helper.GetSearchSearchURL(siteNum) + searchTitle;
+            var url = Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum)) + searchTitle;
             Logger.Info($"Searching for scene: {url}");
-            var data = await HTML.ElementFromURL(url, cancellationToken, additionalSuccessStatusCodes: HttpStatusCode.Redirect).ConfigureAwait(false);
+            var data = await Fetcher.Html(url, cancellationToken, additionalSuccessStatusCodes: HttpStatusCode.Redirect).ConfigureAwait(false);
 
             var searchResults = data.SelectNodesSafe("//div[@class='updateItem']/a");
             foreach (var searchResult in searchResults)
@@ -55,11 +55,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             if (sceneID == null)
             {
@@ -69,7 +65,7 @@ namespace PhoenixAdult.Sites
             var sceneURL = Helper.Decode(sceneID[0]);
             if (!sceneURL.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
-                sceneURL = Helper.GetSearchBaseURL(siteNum) + sceneURL;
+                sceneURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneURL;
             }
 
             var sceneDate = string.Empty;
@@ -78,13 +74,13 @@ namespace PhoenixAdult.Sites
                 sceneDate = sceneID[1];
             }
 
-            var siteUrl = Helper.GetSearchBaseURL(siteNum);
+            var siteUrl = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum));
 
             result.Item.ExternalId = sceneURL;
             result.Item.AddStudio("She Seduced Me");
 
             Logger.Info($"Loading scene {sceneURL}");
-            var sceneData = await HTML.ElementFromURL(sceneURL, cancellationToken, additionalSuccessStatusCodes: HttpStatusCode.Redirect).ConfigureAwait(false);
+            var sceneData = await Fetcher.Html(sceneURL, cancellationToken, additionalSuccessStatusCodes: HttpStatusCode.Redirect).ConfigureAwait(false);
 
             var title = sceneData.SelectSingleText("//span[@class='update_title']");
             result.Item.Name = title;
@@ -121,7 +117,7 @@ namespace PhoenixAdult.Sites
             {
                 var performerURL = performer.Attributes["href"].Value;
                 Logger.Info($"Loading performer page: {performerURL}");
-                var performerData = await HTML.ElementFromURL(performerURL, cancellationToken, additionalSuccessStatusCodes: HttpStatusCode.Redirect).ConfigureAwait(false);
+                var performerData = await Fetcher.Html(performerURL, cancellationToken, additionalSuccessStatusCodes: HttpStatusCode.Redirect).ConfigureAwait(false);
                 var performerImage = performerData.SelectSingleNode("//img[contains(@class, 'model_bio_thumb')]");
                 result.AddPerson(new PersonInfo
                 {
@@ -145,13 +141,13 @@ namespace PhoenixAdult.Sites
             var sceneURL = Helper.Decode(sceneID[0]);
             if (!sceneURL.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
-                sceneURL = Helper.GetSearchBaseURL(siteNum) + sceneURL;
+                sceneURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneURL;
             }
 
-            var siteUrl = Helper.GetSearchBaseURL(siteNum);
+            var siteUrl = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum));
 
             Logger.Info($"Loading scene for images {sceneURL}");
-            var sceneData = await HTML.ElementFromURL(sceneURL, cancellationToken, additionalSuccessStatusCodes: HttpStatusCode.Redirect).ConfigureAwait(false);
+            var sceneData = await Fetcher.Html(sceneURL, cancellationToken, additionalSuccessStatusCodes: HttpStatusCode.Redirect).ConfigureAwait(false);
 
             var imagesRootNode = sceneData.SelectSingleNode("//div[@class='update_image']");
 

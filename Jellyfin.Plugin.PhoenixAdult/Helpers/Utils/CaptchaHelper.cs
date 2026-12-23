@@ -70,7 +70,7 @@ namespace PhoenixAdult.Helpers.Utils
             }
 
             using (handler)
-            using (var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(15) })
+            using (var client = new HttpClient(HTTP.CreateInterceptableHandler(handler)) { Timeout = TimeSpan.FromSeconds(15) })
             {
                 var request = new HttpRequestMessage(HttpMethod.Get, galleryUrl);
                 request.Headers.TryAddWithoutValidation("User-Agent", UserAgent);

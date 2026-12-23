@@ -21,7 +21,7 @@ namespace PhoenixAdult.Sites
     /// Detail page fields live in the dl list.
     /// The cover is a fixed path (media/{id}/jacket/{id}.jpg); the page itself has none.
     /// </summary>
-    public class SiteTokyoHot : IProviderBase
+    internal class SiteTokyoHot : IProviderBase
     {
         private const string ProductPath = "/product/";
 
@@ -47,7 +47,7 @@ namespace PhoenixAdult.Sites
 
             try
             {
-                var url = Helper.GetSearchSearchURL(siteNum) + Uri.EscapeDataString(movieID) + "&x=0&y=0&lang=ja";
+                var url = Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum)) + Uri.EscapeDataString(movieID) + "&x=0&y=0&lang=ja";
                 var searchData = await Fetcher.Html(url, cancellationToken).ConfigureAwait(false);
                 if (searchData == null)
                 {
@@ -70,12 +70,12 @@ namespace PhoenixAdult.Sites
 
                     var sceneURL = href.StartsWith("http", StringComparison.OrdinalIgnoreCase)
                         ? href
-                        : new Uri(new Uri(Helper.GetSearchBaseURL(siteNum)), href).ToString();
+                        : new Uri(new Uri(Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))), href).ToString();
 
                     var img = item.SelectSingleText(".//a/img/@src");
                     if (!string.IsNullOrEmpty(img) && !img.StartsWith("http", StringComparison.OrdinalIgnoreCase))
                     {
-                        img = new Uri(new Uri(Helper.GetSearchBaseURL(siteNum)), img).ToString();
+                        img = new Uri(new Uri(Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))), img).ToString();
                     }
 
                     var name = item.SelectSingleText(".//div[@class='title']");
@@ -105,7 +105,7 @@ namespace PhoenixAdult.Sites
                     result.Add(res);
                 }
             }
-            catch (Exception e)
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
                 Logger.Error($"[TokyoHot] Search failed for '{searchTitle}': {e.Message}");
             }
@@ -115,11 +115,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             if (siteNum == null || sceneID == null || sceneID.Length == 0)
             {
@@ -134,7 +130,7 @@ namespace PhoenixAdult.Sites
 
             if (!sceneURL.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
-                sceneURL = Helper.GetSearchBaseURL(siteNum) + sceneURL;
+                sceneURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneURL;
             }
 
             var sceneData = await Fetcher.Html(sceneURL, cancellationToken).ConfigureAwait(false);
@@ -289,7 +285,7 @@ namespace PhoenixAdult.Sites
 
             if (!sceneURL.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
-                sceneURL = Helper.GetSearchBaseURL(siteNum) + sceneURL;
+                sceneURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneURL;
             }
 
             var movieID = ResolveMovieIdFromURL(sceneURL);
@@ -319,7 +315,7 @@ namespace PhoenixAdult.Sites
 
                 if (!img.StartsWith("http", StringComparison.OrdinalIgnoreCase))
                 {
-                    img = new Uri(new Uri(Helper.GetSearchBaseURL(siteNum)), img).ToString();
+                    img = new Uri(new Uri(Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))), img).ToString();
                 }
 
                 if (!hasPrimary)

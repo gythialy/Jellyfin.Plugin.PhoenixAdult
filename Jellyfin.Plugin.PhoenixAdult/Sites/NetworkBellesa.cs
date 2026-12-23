@@ -5,9 +5,6 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using HtmlAgilityPack;
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Providers;
@@ -20,7 +17,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class NetworkBellesa : IProviderBase
+    internal class NetworkBellesa : IProviderBase
     {
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
@@ -85,11 +82,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             string[] providerIds = sceneID[0].Split('|');
             string sceneId = providerIds[0];
@@ -112,7 +105,7 @@ namespace PhoenixAdult.Sites
             movie.AddStudio(tagline);
             movie.AddCollection(tagline);
 
-            if (!string.IsNullOrEmpty(sceneDate) && DateTime.TryParse(sceneDate, out var parsedDate))
+            if (!string.IsNullOrEmpty(sceneDate) && DateParser.TryParseInvariant(sceneDate, out var parsedDate))
             {
                 movie.PremiereDate = parsedDate;
                 movie.ProductionYear = parsedDate.Year;
@@ -129,7 +122,7 @@ namespace PhoenixAdult.Sites
             {
                 string actorName = actor["name"].ToString();
                 string actorPhotoUrl = actor["image"]?.ToString();
-                ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actorName, Type = PersonKind.Actor, ImageUrl = actorPhotoUrl });
+                ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actorName, Type = PlatformAdapter.Actor, ImageUrl = actorPhotoUrl });
             }
 
             return result;
@@ -152,11 +145,11 @@ namespace PhoenixAdult.Sites
 
         private async Task<JToken> GetJSONfromAPI(string type, string query, int[] siteNum, CancellationToken cancellationToken)
         {
-            string url = $"{Helper.GetSearchSearchURL(siteNum)}/{type}?{query}";
+            string url = $"{Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum))}/{type}?{query}";
             var headers = new Dictionary<string, string>
             {
                 { "Content-Type", "application/json" },
-                { "Referer", Helper.GetSearchBaseURL(siteNum) },
+                { "Referer", Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) },
             };
             var httpResult = await HTTP.Request(url, HttpMethod.Get, cancellationToken, headers);
             if (!httpResult.IsOK)

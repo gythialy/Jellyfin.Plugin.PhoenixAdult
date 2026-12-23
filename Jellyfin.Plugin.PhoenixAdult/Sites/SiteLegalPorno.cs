@@ -16,7 +16,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class SiteLegalPorno : IProviderBase
+    internal class SiteLegalPorno : IProviderBase
     {
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
@@ -26,8 +26,8 @@ namespace PhoenixAdult.Sites
                 return result;
             }
 
-            var url = Helper.GetSearchSearchURL(siteNum) + searchTitle;
-            var data = await HTML.ElementFromURL(url, cancellationToken).ConfigureAwait(false);
+            var url = Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum)) + searchTitle;
+            var data = await Fetcher.Html(url, cancellationToken).ConfigureAwait(false);
 
             // LegalPorno moved to AnalVids: an exact actor search redirects to a model page,
             // other terms return a list page.
@@ -102,11 +102,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             if (sceneID == null)
             {
@@ -119,7 +115,7 @@ namespace PhoenixAdult.Sites
                 sceneURL = "https://www.analvids.com" + sceneURL;
             }
 
-            var sceneData = await HTML.ElementFromURL(sceneURL, cancellationToken).ConfigureAwait(false);
+            var sceneData = await Fetcher.Html(sceneURL, cancellationToken).ConfigureAwait(false);
 
             result.Item.ExternalId = sceneURL;
             result.Item.AddStudio("LegalPorno");
@@ -151,7 +147,7 @@ namespace PhoenixAdult.Sites
             // Date.
             var dateNode = sceneData.SelectSingleNode("//i[contains(@class, 'bi-calendar3')]");
             var sceneDate = dateNode?.InnerText.Trim() ?? string.Empty;
-            if (DateTime.TryParseExact(sceneDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var sceneDateObj))
+            if (DateParser.TryParseExact(sceneDate, "yyyy-MM-dd") is DateTime sceneDateObj)
             {
                 result.Item.PremiereDate = sceneDateObj;
             }
@@ -185,7 +181,7 @@ namespace PhoenixAdult.Sites
                 var modelURL = actorLink.GetAttributeValue("href", string.Empty);
                 if (!string.IsNullOrEmpty(modelURL))
                 {
-                    var actorPage = await HTML.ElementFromURL(modelURL, cancellationToken).ConfigureAwait(false);
+                    var actorPage = await Fetcher.Html(modelURL, cancellationToken).ConfigureAwait(false);
                     var actorPhoto = actorPage.SelectSingleText("//img[contains(@class, 'model')]/@src");
                     if (string.IsNullOrEmpty(actorPhoto))
                     {
@@ -219,7 +215,7 @@ namespace PhoenixAdult.Sites
                 sceneURL = "https://www.analvids.com" + sceneURL;
             }
 
-            var sceneData = await HTML.ElementFromURL(sceneURL, cancellationToken).ConfigureAwait(false);
+            var sceneData = await Fetcher.Html(sceneURL, cancellationToken).ConfigureAwait(false);
 
             // Main image: video[data-poster].
             // The signature covers the query string (removing it returns 403), so keep the URL verbatim.

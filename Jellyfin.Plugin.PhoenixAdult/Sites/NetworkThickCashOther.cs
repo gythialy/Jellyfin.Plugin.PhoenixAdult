@@ -5,9 +5,6 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using HtmlAgilityPack;
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Providers;
@@ -19,12 +16,12 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class NetworkThickCashOther : IProviderBase
+    internal class NetworkThickCashOther : IProviderBase
     {
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
             var result = new List<RemoteSearchResult>();
-            string directUrl = $"{Helper.GetSearchBaseURL(siteNum)}/videos/{this.Slugify(searchTitle)}.html";
+            string directUrl = $"{Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))}/videos/{this.Slugify(searchTitle)}.html";
             var searchResults = new List<string> { directUrl };
 
             var googleResults = await WebSearch.GetSearchResults(searchTitle, siteNum, cancellationToken);
@@ -45,9 +42,9 @@ namespace PhoenixAdult.Sites
                         result.Add(new RemoteSearchResult
                         {
                             ProviderIds = { { Plugin.Instance.Name, $"{curId}|{releaseDate}" } },
-                            Name = $"{titleNoFormatting} [Thick Cash/{Helper.GetSearchSiteName(siteNum)}]",
+                            Name = $"{titleNoFormatting} [Thick Cash/{Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum))}]",
                             SearchProviderName = Plugin.Instance.Name,
-                            ImageUrl = Helper.GetImageURL(scenePageElements, Helper.GetSearchBaseURL(siteNum)),
+                            ImageUrl = Helper.GetImageURL(scenePageElements, Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))),
                         });
                     }
                 }
@@ -66,7 +63,7 @@ namespace PhoenixAdult.Sites
                 modelId = searchTitle.Split(' ').First();
             }
 
-            string url = $"{Helper.GetSearchSearchURL(siteNum)}{modelId}.html";
+            string url = $"{Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum))}{modelId}.html";
             var modelHttp = await HTTP.Request(url, HttpMethod.Get, cancellationToken);
             if (modelHttp.IsOK)
             {
@@ -87,12 +84,12 @@ namespace PhoenixAdult.Sites
                             result.Add(new RemoteSearchResult
                             {
                                 ProviderIds = { { Plugin.Instance.Name, $"{curId}|{releaseDate}" } },
-                                Name = $"{titleNoFormatting} [Thick Cash/{Helper.GetSearchSiteName(siteNum)}]",
+                                Name = $"{titleNoFormatting} [Thick Cash/{Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum))}]",
                                 SearchProviderName = Plugin.Instance.Name,
 
                                 // Thumbnails often sit in a sibling of the card link, so check the parent too.
-                                ImageUrl = Helper.GetImageURL(node, Helper.GetSearchBaseURL(siteNum))
-                                    ?? Helper.GetImageURL(node.ParentNode, Helper.GetSearchBaseURL(siteNum)),
+                                ImageUrl = Helper.GetImageURL(node, Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)))
+                                    ?? Helper.GetImageURL(node.ParentNode, Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))),
                             });
                         }
                     }
@@ -104,17 +101,13 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             string[] providerIds = sceneID[0].Split('|');
             string sceneUrl = Helper.Decode(providerIds[0]);
             if (!sceneUrl.StartsWith("http"))
             {
-                sceneUrl = Helper.GetSearchBaseURL(siteNum) + sceneUrl;
+                sceneUrl = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneUrl;
             }
 
             string sceneDate = providerIds.Length > 1 ? providerIds[1] : null;
@@ -133,10 +126,10 @@ namespace PhoenixAdult.Sites
             movie.Overview = detailsPageElements.SelectSingleNode("//div[@class='player-box']//p")?.InnerText.Trim();
             movie.AddStudio("Thick Cash");
 
-            string tagline = Helper.GetSearchSiteName(siteNum);
+            string tagline = Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum));
             movie.AddStudio(tagline);
 
-            if (!string.IsNullOrEmpty(sceneDate) && DateTime.TryParse(sceneDate, out var parsedDate))
+            if (!string.IsNullOrEmpty(sceneDate) && DateParser.TryParseInvariant(sceneDate, out var parsedDate))
             {
                 movie.PremiereDate = parsedDate;
                 movie.ProductionYear = parsedDate.Year;
@@ -147,7 +140,7 @@ namespace PhoenixAdult.Sites
             {
                 foreach (var actor in actorNodes)
                 {
-                    ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actor.InnerText.Trim(), Type = PersonKind.Actor });
+                    ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actor.InnerText.Trim(), Type = PlatformAdapter.Actor });
                 }
             }
 
@@ -160,7 +153,7 @@ namespace PhoenixAdult.Sites
             string sceneUrl = Helper.Decode(sceneID[0].Split('|')[0]);
             if (!sceneUrl.StartsWith("http"))
             {
-                sceneUrl = Helper.GetSearchBaseURL(siteNum) + sceneUrl;
+                sceneUrl = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneUrl;
             }
 
             var httpResult = await HTTP.Request(sceneUrl, HttpMethod.Get, cancellationToken);

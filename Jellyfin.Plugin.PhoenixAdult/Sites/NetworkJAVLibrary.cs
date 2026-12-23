@@ -15,7 +15,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class NetworkJAVLibrary : IProviderBase
+    internal class NetworkJAVLibrary : IProviderBase
     {
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
@@ -37,7 +37,7 @@ namespace PhoenixAdult.Sites
                 siteSubId = site.Key;
                 var siteNumLocal = new[] { siteNum[0], siteSubId };
                 var url = Helper.GetSearchSearchURL(siteNumLocal) + searchTitle;
-                var data = await HTML.ElementFromURL(url, cancellationToken).ConfigureAwait(false);
+                var data = await Fetcher.Html(url, cancellationToken).ConfigureAwait(false);
 
                 var searchResults = data.SelectNodesSafe("//div[@class='videos']//div[@class='video']");
                 if (searchResults.Any())
@@ -93,11 +93,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             if (sceneID == null)
             {
@@ -110,7 +106,7 @@ namespace PhoenixAdult.Sites
                 sceneURL = Helper.GetSearchBaseURL(siteNum) + sceneURL;
             }
 
-            var sceneData = await HTML.ElementFromURL(sceneURL, cancellationToken).ConfigureAwait(false);
+            var sceneData = await Fetcher.Html(sceneURL, cancellationToken).ConfigureAwait(false);
 
             result.Item.ExternalId = sceneURL;
 
@@ -131,7 +127,7 @@ namespace PhoenixAdult.Sites
             }
 
             var date = sceneData.SelectSingleText("//div[@id='video_date']//td[@class='text']");
-            if (DateTime.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var sceneDateObj))
+            if (DateParser.TryParseExact(date, "yyyy-MM-dd") is DateTime sceneDateObj)
             {
                 result.Item.PremiereDate = sceneDateObj;
             }
@@ -185,7 +181,7 @@ namespace PhoenixAdult.Sites
                 sceneURL = Helper.GetSearchBaseURL(siteNum) + sceneURL;
             }
 
-            var sceneData = await HTML.ElementFromURL(sceneURL, cancellationToken).ConfigureAwait(false);
+            var sceneData = await Fetcher.Html(sceneURL, cancellationToken).ConfigureAwait(false);
 
             var img = sceneData.SelectSingleText("//img[@id='video_jacket_img']/@src");
             if (!string.IsNullOrEmpty(img))

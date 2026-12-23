@@ -6,9 +6,6 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using HtmlAgilityPack;
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Providers;
@@ -20,12 +17,12 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class NetworkAuntJudys : IProviderBase
+    internal class NetworkAuntJudys : IProviderBase
     {
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
             var result = new List<RemoteSearchResult>();
-            string searchUrl = Helper.GetSearchSearchURL(siteNum) + Uri.EscapeDataString(searchTitle);
+            string searchUrl = Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum)) + Uri.EscapeDataString(searchTitle);
             var httpResult = await HTTP.Request(searchUrl, HttpMethod.Get, cancellationToken);
             if (!httpResult.IsOK)
             {
@@ -48,7 +45,7 @@ namespace PhoenixAdult.Sites
                             string curId = Helper.Encode(sceneUrl);
                             string releaseDate = string.Empty;
                             var dateNode = node.SelectSingleNode(".//div[@class='cell update_date']");
-                            if (dateNode != null && DateTime.TryParseExact(dateNode.InnerText.Trim(), "MM/dd/yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsedDate))
+                            if (dateNode != null && DateParser.TryParseExact(dateNode.InnerText.Trim(), "MM/dd/yyyy") is DateTime parsedDate)
                             {
                                 releaseDate = parsedDate.ToString("yyyy-MM-dd");
                             }
@@ -62,7 +59,7 @@ namespace PhoenixAdult.Sites
                                 ProviderIds = { { Plugin.Instance.Name, $"{curId}|{releaseDate}" } },
                                 Name = $"{titleNoFormatting} [Aunt Judy's] {releaseDate}",
                                 SearchProviderName = Plugin.Instance.Name,
-                                ImageUrl = Helper.GetImageURL(node, Helper.GetSearchBaseURL(siteNum)),
+                                ImageUrl = Helper.GetImageURL(node, Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))),
                             });
                         }
                     }
@@ -74,11 +71,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             string[] providerIds = sceneID[0].Split('|');
             string sceneUrl = Helper.Decode(providerIds[0]);
@@ -97,17 +90,17 @@ namespace PhoenixAdult.Sites
             movie.Name = Helper.ParseTitle(detailsPageElements.SelectSingleNode("//span[@class='title_bar_hilite']")?.InnerText.Trim(), siteNum);
             movie.Overview = detailsPageElements.SelectSingleNode("//span[@class='update_description']")?.InnerText.Trim();
 
-            string tagline = Helper.GetSearchSiteName(siteNum);
+            string tagline = Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum));
             movie.AddStudio(tagline);
             movie.AddCollection(tagline);
 
             var dateNode = detailsPageElements.SelectSingleNode("//div[@class='gallery_info']//div[@class='cell update_date']");
-            if (dateNode != null && DateTime.TryParseExact(dateNode.InnerText.Trim(), "MM/dd/yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsedDate))
+            if (dateNode != null && DateParser.TryParseExact(dateNode.InnerText.Trim(), "MM/dd/yyyy") is DateTime parsedDate)
             {
                 movie.PremiereDate = parsedDate;
                 movie.ProductionYear = parsedDate.Year;
             }
-            else if (!string.IsNullOrEmpty(sceneDate) && DateTime.TryParse(sceneDate, out parsedDate))
+            else if (!string.IsNullOrEmpty(sceneDate) && DateParser.TryParseInvariant(sceneDate, out parsedDate))
             {
                 movie.PremiereDate = parsedDate;
                 movie.ProductionYear = parsedDate.Year;
@@ -139,12 +132,12 @@ namespace PhoenixAdult.Sites
                             actorPhotoUrl = actorPage.SelectSingleNode("//div[@class='cell_top cell_thumb']//@src0_1x")?.GetAttributeValue("src0_1x", string.Empty);
                             if (!string.IsNullOrEmpty(actorPhotoUrl) && !actorPhotoUrl.StartsWith("http"))
                             {
-                                actorPhotoUrl = Helper.GetSearchBaseURL(siteNum) + actorPhotoUrl;
+                                actorPhotoUrl = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + actorPhotoUrl;
                             }
                         }
                     }
 
-                    ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actorName, Type = PersonKind.Actor, ImageUrl = actorPhotoUrl });
+                    ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actorName, Type = PlatformAdapter.Actor, ImageUrl = actorPhotoUrl });
                 }
             }
 

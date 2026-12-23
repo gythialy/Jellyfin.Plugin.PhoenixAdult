@@ -5,9 +5,6 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using HtmlAgilityPack;
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Providers;
@@ -18,7 +15,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class SiteKillergram : IProviderBase
+    internal class SiteKillergram : IProviderBase
     {
         private const string SiteName = "Killergram";
         private const string BaseUrl = "https://www.killergram.com";
@@ -29,7 +26,7 @@ namespace PhoenixAdult.Sites
             var doc = await FetchPageContent(sceneId, cancellationToken);
             var titleNoFormatting = ExtractTitle(doc);
             var releaseDate = string.Empty;
-            if (DateTime.TryParse(ExtractDate(doc), out var parsedReleaseDate))
+            if (DateParser.TryParseInvariant(ExtractDate(doc), out var parsedReleaseDate))
             {
                 releaseDate = parsedReleaseDate.ToString("dd MMMM yyyy");
             }
@@ -51,18 +48,14 @@ namespace PhoenixAdult.Sites
             var sceneId = sceneID[0];
             var doc = await FetchPageContent(sceneId, cancellationToken);
 
-            var metadataResult = new MetadataResult<BaseItem>
-            {
-                Item = new Movie(),
-                HasMetadata = true,
-            };
+            var metadataResult = SceneResult.PopulatedMetadata();
 
             metadataResult.Item.Name = ExtractTitle(doc);
             metadataResult.Item.Overview = ExtractSummary(doc);
             metadataResult.Item.AddStudio(SiteName);
-            metadataResult.Item.AddStudio(Helper.GetSearchSiteName(siteNum));
+            metadataResult.Item.AddStudio(Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum)));
             metadataResult.Item.Tagline = SiteName;
-            if (DateTime.TryParse(ExtractDate(doc), out var parsedDate))
+            if (DateParser.TryParseInvariant(ExtractDate(doc), out var parsedDate))
             {
                 metadataResult.Item.PremiereDate = parsedDate;
             }
@@ -71,7 +64,7 @@ namespace PhoenixAdult.Sites
 
             foreach (var actor in ExtractActors(doc))
             {
-                metadataResult.AddPerson(new PersonInfo { Name = actor, Type = PersonKind.Actor });
+                metadataResult.AddPerson(new PersonInfo { Name = actor, Type = PlatformAdapter.Actor });
             }
 
             return metadataResult;
@@ -96,7 +89,7 @@ namespace PhoenixAdult.Sites
         private static async Task<HtmlNode> FetchPageContent(string sceneId, CancellationToken cancellationToken)
         {
             var sceneUrl = $"{BaseUrl}/gals/movie.php?s={sceneId}";
-            return await HTML.ElementFromURL(sceneUrl, cancellationToken);
+            return await Fetcher.Html(sceneUrl, cancellationToken);
         }
 
         private static string ExtractTitle(HtmlNode doc)

@@ -16,7 +16,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class SiteTSPlayground : IProviderBase
+    internal class SiteTSPlayground : IProviderBase
     {
         private static Regex posterUrlRegex = new Regex(@"<(.*?)>");
 
@@ -31,9 +31,9 @@ namespace PhoenixAdult.Sites
             var searchResultsURLs = new List<string>();
 
             var urlEncodedSearchTitle = searchTitle.Replace(" ", "-", StringComparison.OrdinalIgnoreCase);
-            var url = Helper.GetSearchSearchURL(siteNum) + urlEncodedSearchTitle;
+            var url = Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum)) + urlEncodedSearchTitle;
             Logger.Info($"Searching for scene: {url}");
-            var data = await HTML.ElementFromURL(url, cancellationToken, additionalSuccessStatusCodes: HttpStatusCode.Redirect).ConfigureAwait(false);
+            var data = await Fetcher.Html(url, cancellationToken, additionalSuccessStatusCodes: HttpStatusCode.Redirect).ConfigureAwait(false);
             var siteResults = data.SelectNodesSafe("//div[contains(@class, 'item-col')]//a[contains(@href, '/video/')]");
 
             foreach (var searchResult in siteResults)
@@ -69,11 +69,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             if (sceneID == null)
             {
@@ -83,14 +79,14 @@ namespace PhoenixAdult.Sites
             var sceneURL = Helper.Decode(sceneID[0]);
             if (!sceneURL.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
-                sceneURL = Helper.GetSearchBaseURL(siteNum) + sceneURL;
+                sceneURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneURL;
             }
 
             result.Item.ExternalId = sceneURL;
             result.Item.AddStudio("TS Playground");
 
             Logger.Info($"Loading scene {sceneURL}");
-            var sceneData = await HTML.ElementFromURL(sceneURL, cancellationToken, additionalSuccessStatusCodes: HttpStatusCode.Redirect).ConfigureAwait(false);
+            var sceneData = await Fetcher.Html(sceneURL, cancellationToken, additionalSuccessStatusCodes: HttpStatusCode.Redirect).ConfigureAwait(false);
 
             var title = sceneData.SelectSingleText("//aside[contains(@class, 'content-aside-col')]/div[@class='content-title']/h1");
             result.Item.Name = title;
@@ -101,7 +97,7 @@ namespace PhoenixAdult.Sites
             if (dateString.Length > 6)
             {
                 dateString = dateString.Substring(6); // remove 'Date: '
-                if (DateTime.TryParseExact(dateString, "dd.MM.yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var sceneDateObj))
+                if (DateParser.TryParseExact(dateString, "dd.MM.yyyy") is DateTime sceneDateObj)
                 {
                     result.Item.PremiereDate = sceneDateObj;
                 }
@@ -119,7 +115,7 @@ namespace PhoenixAdult.Sites
                 }
 
                 Logger.Info($"Loading performer page: {performerURL}");
-                var performerData = await HTML.ElementFromURL(performerURL, cancellationToken, additionalSuccessStatusCodes: HttpStatusCode.Redirect).ConfigureAwait(false);
+                var performerData = await Fetcher.Html(performerURL, cancellationToken, additionalSuccessStatusCodes: HttpStatusCode.Redirect).ConfigureAwait(false);
                 var performerImage = performerData.SelectSingleNode("//div[@class='model-avatar']/img");
                 var performerName = performerData.SelectSingleText("//h1");
                 if (string.IsNullOrEmpty(performerName))
@@ -149,11 +145,11 @@ namespace PhoenixAdult.Sites
             var sceneURL = Helper.Decode(sceneID[0]);
             if (!sceneURL.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
-                sceneURL = Helper.GetSearchBaseURL(siteNum) + sceneURL;
+                sceneURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneURL;
             }
 
             Logger.Info($"Loading scene for images {sceneURL}");
-            var sceneData = await HTML.ElementFromURL(sceneURL, cancellationToken, additionalSuccessStatusCodes: HttpStatusCode.Redirect).ConfigureAwait(false);
+            var sceneData = await Fetcher.Html(sceneURL, cancellationToken, additionalSuccessStatusCodes: HttpStatusCode.Redirect).ConfigureAwait(false);
 
             var poster = sceneData.SelectSingleNode("//div[@class='fluid_pseudo_poster']");
             if (poster == null)

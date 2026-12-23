@@ -4,9 +4,6 @@ using System.Linq;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Providers;
@@ -19,20 +16,20 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class NetworkSteppedUp : IProviderBase
+    internal class NetworkSteppedUp : IProviderBase
     {
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
             var result = new List<RemoteSearchResult>();
             string encoded = searchTitle.ToLowerInvariant().Split(new[] { "and" }, StringSplitOptions.None)[0].Trim().Replace(' ', '-');
-            string modelPageUrl = $"{Helper.GetSearchBaseURL(siteNum)}/models/{encoded}";
+            string modelPageUrl = $"{Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))}/models/{encoded}";
             string buildId = await this.GetBuildId(modelPageUrl, cancellationToken);
             if (buildId == null)
             {
                 return result;
             }
 
-            string searchUrl = $"{Helper.GetSearchSearchURL(siteNum)}/{buildId}/models/{encoded}.json";
+            string searchUrl = $"{Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum))}/{buildId}/models/{encoded}.json";
             var httpResult = await HTTP.Request(searchUrl, HttpMethod.Get, cancellationToken);
             if (!httpResult.IsOK)
             {
@@ -48,7 +45,7 @@ namespace PhoenixAdult.Sites
                     string titleNoFormatting = Helper.ParseTitle(searchResult["title"].ToString(), siteNum);
                     string curId = Helper.Encode(searchResult["slug"].ToString());
                     string releaseDate = string.Empty;
-                    if (DateTime.TryParse(searchResult["publish_date"].ToString(), out var parsedDate))
+                    if (DateParser.TryParseInvariant(searchResult["publish_date"].ToString(), out var parsedDate))
                     {
                         releaseDate = parsedDate.ToString("yyyy-MM-dd");
                     }
@@ -68,7 +65,7 @@ namespace PhoenixAdult.Sites
                     result.Add(new RemoteSearchResult
                     {
                         ProviderIds = { { Plugin.Instance.Name, $"{curId}|{releaseDate}" } },
-                        Name = $"{titleNoFormatting} [{Helper.GetSearchSiteName(siteNum)}] {releaseDate}",
+                        Name = $"{titleNoFormatting} [{Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum))}] {releaseDate}",
                         SearchProviderName = Plugin.Instance.Name,
                         ImageUrl = posterUrl,
                     });
@@ -80,24 +77,20 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             string[] providerIds = sceneID[0].Split('|');
             string slug = Helper.Decode(providerIds[0]);
             string sceneDate = providerIds[1];
 
-            string sceneUrl = $"{Helper.GetSearchBaseURL(siteNum)}/scenes/{slug}";
+            string sceneUrl = $"{Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))}/scenes/{slug}";
             string buildId = await this.GetBuildId(sceneUrl, cancellationToken);
             if (buildId == null)
             {
                 return result;
             }
 
-            string searchUrl = $"{Helper.GetSearchSearchURL(siteNum)}/{buildId}/scenes/{slug}.json";
+            string searchUrl = $"{Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum))}/{buildId}/scenes/{slug}.json";
             var httpResult = await HTTP.Request(searchUrl, HttpMethod.Get, cancellationToken);
             if (!httpResult.IsOK)
             {
@@ -115,7 +108,7 @@ namespace PhoenixAdult.Sites
             string tagline = detailsPageElements["site"].ToString();
             movie.AddStudio(tagline);
 
-            if (!string.IsNullOrEmpty(sceneDate) && DateTime.TryParse(sceneDate, out var parsedDate))
+            if (!string.IsNullOrEmpty(sceneDate) && DateParser.TryParseInvariant(sceneDate, out var parsedDate))
             {
                 movie.PremiereDate = parsedDate;
                 movie.ProductionYear = parsedDate.Year;
@@ -130,7 +123,7 @@ namespace PhoenixAdult.Sites
             {
                 string actorName = actor["name"].ToString().Trim();
                 string actorPhotoUrl = actor["thumb"].ToString();
-                ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actorName, Type = PersonKind.Actor, ImageUrl = actorPhotoUrl });
+                ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actorName, Type = PlatformAdapter.Actor, ImageUrl = actorPhotoUrl });
             }
 
             return result;
@@ -142,14 +135,14 @@ namespace PhoenixAdult.Sites
             string[] providerIds = sceneID[0].Split('|');
             string slug = Helper.Decode(providerIds[0]);
 
-            string sceneUrl = $"{Helper.GetSearchBaseURL(siteNum)}/scenes/{slug}";
+            string sceneUrl = $"{Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))}/scenes/{slug}";
             string buildId = await this.GetBuildId(sceneUrl, cancellationToken);
             if (buildId == null)
             {
                 return images;
             }
 
-            string searchUrl = $"{Helper.GetSearchSearchURL(siteNum)}/{buildId}/scenes/{slug}.json";
+            string searchUrl = $"{Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum))}/{buildId}/scenes/{slug}.json";
             var httpResult = await HTTP.Request(searchUrl, HttpMethod.Get, cancellationToken);
             if (!httpResult.IsOK)
             {

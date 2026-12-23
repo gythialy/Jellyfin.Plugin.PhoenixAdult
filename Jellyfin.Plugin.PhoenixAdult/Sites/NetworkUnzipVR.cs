@@ -4,9 +4,6 @@ using System.Linq;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Providers;
@@ -19,7 +16,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class NetworkUnzipVR : IProviderBase
+    internal class NetworkUnzipVR : IProviderBase
     {
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
@@ -29,7 +26,7 @@ namespace PhoenixAdult.Sites
                 return result;
             }
 
-            var url = Helper.GetSearchSearchURL(siteNum).Replace("www", "content") + Uri.EscapeDataString(searchTitle);
+            var url = Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum)).Replace("www", "content") + Uri.EscapeDataString(searchTitle);
             var httpResult = await HTTP.Request(url, cancellationToken);
             if (!httpResult.IsOK)
             {
@@ -60,7 +57,7 @@ namespace PhoenixAdult.Sites
                     result.Add(new RemoteSearchResult
                     {
                         ProviderIds = { { Plugin.Instance.Name, $"{curID}" } },
-                        Name = $"{title} [{Helper.GetSearchSiteName(siteNum)}]",
+                        Name = $"{title} [{Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum))}]",
                         SearchProviderName = Plugin.Instance.Name,
                     });
                 }
@@ -71,14 +68,10 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             string sceneId = Helper.Decode(sceneID[0]);
-            string basePath = Helper.GetSearchBaseURL(siteNum).Replace("www", "content");
+            string basePath = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)).Replace("www", "content");
             string sceneURL = $"{basePath}/api/content/v1/videos/{sceneId}";
 
             var httpResult = await HTTP.Request(sceneURL, cancellationToken);
@@ -95,12 +88,12 @@ namespace PhoenixAdult.Sites
             }
 
             var movie = (Movie)result.Item;
-            movie.ExternalId = $"{Helper.GetSearchBaseURL(siteNum)}/video/{sceneId}";
+            movie.ExternalId = $"{Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))}/video/{sceneId}";
             movie.Name = details["title"]?.ToString();
             movie.Overview = HTML.StripHtml(details["description"]?.ToString() ?? string.Empty);
             movie.AddStudio("Unzip VR");
 
-            string tagline = Helper.GetSearchSiteName(siteNum);
+            string tagline = Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum));
             movie.AddStudio(tagline);
             movie.AddCollection(tagline);
 
@@ -164,7 +157,7 @@ namespace PhoenixAdult.Sites
                         }
                     }
 
-                    ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actorName, Type = PersonKind.Actor, ImageUrl = actorPhotoURL });
+                    ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actorName, Type = PlatformAdapter.Actor, ImageUrl = actorPhotoURL });
                 }
             }
 
@@ -175,7 +168,7 @@ namespace PhoenixAdult.Sites
         {
             var images = new List<RemoteImageInfo>();
             string sceneId = Helper.Decode(sceneID[0]);
-            string basePath = Helper.GetSearchBaseURL(siteNum).Replace("www", "content");
+            string basePath = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)).Replace("www", "content");
             string sceneURL = $"{basePath}/api/content/v1/videos/{sceneId}";
 
             var httpResult = await HTTP.Request(sceneURL, cancellationToken);

@@ -5,9 +5,6 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using HtmlAgilityPack;
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Providers;
@@ -19,7 +16,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class SiteMomComesFirst : IProviderBase
+    internal class SiteMomComesFirst : IProviderBase
     {
         private static readonly HashSet<string> ActorsDB = new HashSet<string>
         {
@@ -35,7 +32,7 @@ namespace PhoenixAdult.Sites
         {
             var result = new List<RemoteSearchResult>();
             var searchClean = searchTitle.Replace("sons", string.Empty).Replace("mothers", string.Empty).Replace("moms", string.Empty).Replace("'", string.Empty).ToLower();
-            var searchURL = Helper.GetSearchSearchURL(siteNum) + string.Join("+", searchClean.Split(' '));
+            var searchURL = Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum)) + string.Join("+", searchClean.Split(' '));
             var http = await HTTP.Request(searchURL, cancellationToken);
             if (http.IsOK)
             {
@@ -48,7 +45,7 @@ namespace PhoenixAdult.Sites
                     var curID = Helper.Encode(sceneURL);
                     var date = searchResult.SelectSingleNode("./p/span").InnerText.Trim();
                     var releaseDate = string.Empty;
-                    if (!string.IsNullOrEmpty(date) && DateTime.TryParseExact(date, "MMM d, yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsedDate))
+                    if (!string.IsNullOrEmpty(date) && DateParser.TryParseExact(date, "MMM d, yyyy") is DateTime parsedDate)
                     {
                         releaseDate = parsedDate.ToString("yyyy-MM-dd");
                     }
@@ -56,7 +53,7 @@ namespace PhoenixAdult.Sites
                     result.Add(new RemoteSearchResult
                     {
                         ProviderIds = { { Plugin.Instance.Name, curID } },
-                        Name = $"{titleNoFormatting} [{Helper.GetSearchSiteName(siteNum)}] {releaseDate}",
+                        Name = $"{titleNoFormatting} [{Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum))}] {releaseDate}",
                         SearchProviderName = Plugin.Instance.Name,
                     });
                 }
@@ -67,11 +64,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
             var movie = (Movie)result.Item;
             var sceneURL = Helper.Decode(sceneID[0]);
             var http = await HTTP.Request(sceneURL, cancellationToken);
@@ -95,11 +88,11 @@ namespace PhoenixAdult.Sites
             }
 
             movie.Overview = string.Join("\n", summaryParts);
-            movie.AddStudio(Helper.GetSearchSiteName(siteNum));
-            movie.AddCollection(Helper.GetSearchSiteName(siteNum));
+            movie.AddStudio(Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum)));
+            movie.AddCollection(Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum)));
 
             var dateNode = doc.DocumentNode.SelectSingleNode("//span[@class='published']");
-            if (dateNode != null && DateTime.TryParseExact(dateNode.InnerText.Trim(), "MMM d, yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsedDate))
+            if (dateNode != null && DateParser.TryParseExact(dateNode.InnerText.Trim(), "MMM d, yyyy") is DateTime parsedDate)
             {
                 movie.PremiereDate = parsedDate;
                 movie.ProductionYear = parsedDate.Year;
@@ -127,7 +120,7 @@ namespace PhoenixAdult.Sites
 
             foreach (var actorName in actors.Distinct())
             {
-                result.AddPerson(new PersonInfo { Name = actorName, Type = PersonKind.Actor });
+                result.AddPerson(new PersonInfo { Name = actorName, Type = PlatformAdapter.Actor });
             }
 
             return result;

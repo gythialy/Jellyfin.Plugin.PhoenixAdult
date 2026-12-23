@@ -4,9 +4,6 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using HtmlAgilityPack;
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Providers;
@@ -18,7 +15,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class SiteUltraFilms : IProviderBase
+    internal class SiteUltraFilms : IProviderBase
     {
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
@@ -31,7 +28,7 @@ namespace PhoenixAdult.Sites
             string encodedSearchTitle = Uri.EscapeDataString(searchTitle);
 
             // First pass: search with quotes for exact match
-            string searchUrl = $"{Helper.GetSearchSearchURL(siteNum)}%22{encodedSearchTitle}%22";
+            string searchUrl = $"{Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum))}%22{encodedSearchTitle}%22";
             var httpResult = await HTTP.Request(searchUrl, cancellationToken).ConfigureAwait(false);
             if (httpResult.IsOK)
             {
@@ -55,7 +52,7 @@ namespace PhoenixAdult.Sites
                         result.Add(new RemoteSearchResult
                         {
                             ProviderIds = { { Plugin.Instance.Name, $"{curID}|{image}" } },
-                            Name = $"{titleNoFormatting} [{Helper.GetSearchSiteName(siteNum)}]",
+                            Name = $"{titleNoFormatting} [{Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum))}]",
                             SearchProviderName = Plugin.Instance.Name,
                         });
                     }
@@ -65,7 +62,7 @@ namespace PhoenixAdult.Sites
             // Second pass: search without quotes if no perfect match
             if (result.Count == 0)
             {
-                searchUrl = $"{Helper.GetSearchSearchURL(siteNum)}{encodedSearchTitle}";
+                searchUrl = $"{Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum))}{encodedSearchTitle}";
                 httpResult = await HTTP.Request(searchUrl, cancellationToken).ConfigureAwait(false);
                 if (httpResult.IsOK)
                 {
@@ -94,7 +91,7 @@ namespace PhoenixAdult.Sites
                                 result.Add(new RemoteSearchResult
                                 {
                                     ProviderIds = { { Plugin.Instance.Name, $"{curID}|{image}|{releaseDate}" } },
-                                    Name = $"{titleNoFormatting} [{Helper.GetSearchSiteName(siteNum)}]",
+                                    Name = $"{titleNoFormatting} [{Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum))}]",
                                     SearchProviderName = Plugin.Instance.Name,
                                 });
                             }
@@ -108,18 +105,14 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
             var movie = (Movie)result.Item;
 
             string[] providerIds = sceneID[0].Split('|');
             string sceneURL = Helper.Decode(providerIds[0]);
             if (!sceneURL.StartsWith("http"))
             {
-                sceneURL = $"{Helper.GetSearchBaseURL(siteNum)}{sceneURL}";
+                sceneURL = $"{Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))}{sceneURL}";
             }
 
             var httpResult = await HTTP.Request(sceneURL, cancellationToken).ConfigureAwait(false);
@@ -147,7 +140,7 @@ namespace PhoenixAdult.Sites
             }
 
             // Studio
-            movie.AddStudio(Helper.GetSearchSiteName(siteNum));
+            movie.AddStudio(Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum)));
 
             // Genres
             var genreNodes = doc.DocumentNode.SelectNodes("//div[@class='tags-list']/a[.//i[@class='fa fa-folder-open']]");
@@ -167,7 +160,7 @@ namespace PhoenixAdult.Sites
             var dateNode = doc.DocumentNode.SelectSingleNode("//meta[@property='article:published_time']/@content");
             if (dateNode != null)
             {
-                if (DateTime.TryParse(dateNode.GetAttributeValue("content", string.Empty), out var releaseDate))
+                if (DateParser.TryParseInvariant(dateNode.GetAttributeValue("content", string.Empty), out var releaseDate))
                 {
                     movie.PremiereDate = releaseDate;
                     movie.ProductionYear = releaseDate.Year;
@@ -175,7 +168,7 @@ namespace PhoenixAdult.Sites
             }
             else if (providerIds.Length > 2 && !string.IsNullOrEmpty(providerIds[2]))
             {
-                if (DateTime.TryParse(providerIds[2], out var releaseDate))
+                if (DateParser.TryParseInvariant(providerIds[2], out var releaseDate))
                 {
                     movie.PremiereDate = releaseDate;
                     movie.ProductionYear = releaseDate.Year;
@@ -203,7 +196,7 @@ namespace PhoenixAdult.Sites
 
                 foreach (var actorNode in actorNodes)
                 {
-                    ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actorNode.InnerText.Trim(), Type = PersonKind.Actor });
+                    ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actorNode.InnerText.Trim(), Type = PlatformAdapter.Actor });
                 }
             }
 

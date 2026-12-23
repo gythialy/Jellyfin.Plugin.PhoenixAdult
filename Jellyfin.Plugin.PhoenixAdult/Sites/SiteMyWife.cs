@@ -17,7 +17,7 @@ namespace PhoenixAdult.Sites
     /// <summary>
     /// mywife.cc, a light site with no search: the numeric work id comes from the title.
     /// </summary>
-    public class SiteMyWife : IProviderBase
+    internal class SiteMyWife : IProviderBase
     {
         private const string MoviePath = "/teigaku/model/no/";
 
@@ -49,7 +49,7 @@ namespace PhoenixAdult.Sites
 
             try
             {
-                var searchBaseURL = Helper.GetSearchBaseURL(siteNum).TrimEnd('/');
+                var searchBaseURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)).TrimEnd('/');
                 var sceneURL = $"{searchBaseURL}{MoviePath}{movieId}";
                 var direct = await Helper.GetSearchResultsFromUpdate(this, siteNum, new[] { Helper.Encode(sceneURL) }, searchDate, cancellationToken).ConfigureAwait(false);
                 if (direct.Any())
@@ -57,7 +57,7 @@ namespace PhoenixAdult.Sites
                     result.AddRange(direct);
                 }
             }
-            catch (Exception e)
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
                 Logger.Error($"[MyWife] Search failed for '{searchTitle}': {e.Message}");
             }
@@ -67,11 +67,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             if (siteNum == null || sceneID == null || sceneID.Length == 0)
             {
@@ -84,7 +80,7 @@ namespace PhoenixAdult.Sites
                 return result;
             }
 
-            var baseURL = Helper.GetSearchBaseURL(siteNum).TrimEnd('/');
+            var baseURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)).TrimEnd('/');
             if (!sceneURL.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
                 sceneURL = sceneURL.StartsWith("/", StringComparison.Ordinal)
@@ -150,7 +146,7 @@ namespace PhoenixAdult.Sites
                 return result;
             }
 
-            var baseURL = Helper.GetSearchBaseURL(siteNum).TrimEnd('/');
+            var baseURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)).TrimEnd('/');
             if (!sceneURL.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
                 sceneURL = sceneURL.StartsWith("/", StringComparison.Ordinal)
@@ -163,7 +159,7 @@ namespace PhoenixAdult.Sites
             {
                 sceneData = await Fetcher.Html(sceneURL, cancellationToken).ConfigureAwait(false);
             }
-            catch (Exception e)
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
                 Logger.Error($"[MyWife] GetImages failed for '{sceneURL}': {e.Message}");
             }

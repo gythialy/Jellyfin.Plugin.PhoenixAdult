@@ -5,9 +5,6 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using HtmlAgilityPack;
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Providers;
@@ -19,7 +16,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class NetworkPervCity : IProviderBase
+    internal class NetworkPervCity : IProviderBase
     {
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
@@ -51,11 +48,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             string sceneUrl = Helper.Decode(sceneID[0]);
             var httpResult = await HTTP.Request(sceneUrl, HttpMethod.Get, cancellationToken);
@@ -81,7 +74,7 @@ namespace PhoenixAdult.Sites
                 foreach (var actor in actorNodes)
                 {
                     string actorName = actor.InnerText.Trim();
-                    string modelUrl = actor.GetAttributeValue("href", string.Empty).Replace(Helper.GetSearchBaseURL(siteNum).Replace("www.", string.Empty), Helper.GetSearchBaseURL(new[] { 1165, 0 }).Replace("www.", string.Empty));
+                    string modelUrl = actor.GetAttributeValue("href", string.Empty).Replace(Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)).Replace("www.", string.Empty), Helper.GetSearchBaseURL(new[] { 1165, 0 }).Replace("www.", string.Empty));
                     string actorPhotoUrl = string.Empty;
                     var actorHttp = await HTTP.Request(modelUrl, HttpMethod.Get, cancellationToken);
                     if (actorHttp.IsOK)
@@ -96,7 +89,7 @@ namespace PhoenixAdult.Sites
                             if (sceneNode != null)
                             {
                                 var dateNode = sceneNode.SelectSingleNode(".//div[@class='date']");
-                                if (dateNode != null && DateTime.TryParse(dateNode.InnerText, out var parsedDate))
+                                if (dateNode != null && DateParser.TryParseInvariant(dateNode.InnerText, out var parsedDate))
                                 {
                                     movie.PremiereDate = parsedDate;
                                     movie.ProductionYear = parsedDate.Year;
@@ -105,7 +98,7 @@ namespace PhoenixAdult.Sites
                         }
                     }
 
-                    ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actorName, Type = PersonKind.Actor, ImageUrl = actorPhotoUrl });
+                    ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actorName, Type = PlatformAdapter.Actor, ImageUrl = actorPhotoUrl });
                 }
             }
 
@@ -137,7 +130,7 @@ namespace PhoenixAdult.Sites
 
                     if (!imageUrl.StartsWith("http") && !string.IsNullOrEmpty(imageUrl))
                     {
-                        imageUrl = Helper.GetSearchBaseURL(siteNum) + imageUrl;
+                        imageUrl = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + imageUrl;
                     }
 
                     if (!string.IsNullOrEmpty(imageUrl))

@@ -6,9 +6,6 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using HtmlAgilityPack;
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Providers;
@@ -20,7 +17,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class SiteLittleCaprice : IProviderBase
+    internal class SiteLittleCaprice : IProviderBase
     {
         private const string SiteName = "LittleCaprice";
         private const string BaseUrl = "https://www.littlecaprice.com";
@@ -80,15 +77,11 @@ namespace PhoenixAdult.Sites
                 detailsDoc.LoadHtml(videoHttp.Content);
             }
 
-            var metadataResult = new MetadataResult<BaseItem>
-            {
-                Item = new Movie(),
-                HasMetadata = true,
-            };
+            var metadataResult = SceneResult.PopulatedMetadata();
 
             metadataResult.Item.ExternalId = sceneUrl;
             metadataResult.Item.AddStudio(SiteName);
-            metadataResult.Item.AddStudio(Helper.GetSearchSiteName(siteNum));
+            metadataResult.Item.AddStudio(Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum)));
 
             var summaryNode = detailsDoc.DocumentNode.SelectSingleNode("//div[@class='desc-text']");
             if (summaryNode != null)
@@ -205,7 +198,7 @@ namespace PhoenixAdult.Sites
                         // ignored
                     }
 
-                    metadataResult.AddPerson(new PersonInfo { Name = actorName, ImageUrl = actorPhotoUrl, Type = PersonKind.Actor });
+                    metadataResult.AddPerson(new PersonInfo { Name = actorName, ImageUrl = actorPhotoUrl, Type = PlatformAdapter.Actor });
                 }
             }
 

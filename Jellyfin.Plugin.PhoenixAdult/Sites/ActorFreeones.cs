@@ -12,18 +12,18 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class ActorFreeones : IProviderBase
+    internal class ActorFreeones : IProviderBase
     {
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string actorName, DateTime? actorDate, CancellationToken cancellationToken)
         {
             var result = new List<RemoteSearchResult>();
 
-            var url = Helper.GetSearchSearchURL(siteNum) + actorName;
-            var actorData = await HTML.ElementFromURL(url, cancellationToken).ConfigureAwait(false);
+            var url = Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum)) + actorName;
+            var actorData = await Fetcher.Html(url, cancellationToken).ConfigureAwait(false);
 
             foreach (var actorNode in actorData.SelectNodesSafe("//div[contains(@class, 'grid-item')]"))
             {
-                var actorURL = new Uri(Helper.GetSearchBaseURL(siteNum) + actorNode.SelectSingleText(".//a/@href").Replace("/feed", "/bio", StringComparison.OrdinalIgnoreCase));
+                var actorURL = new Uri(Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + actorNode.SelectSingleText(".//a/@href").Replace("/feed", "/bio", StringComparison.OrdinalIgnoreCase));
                 string curID = Helper.Encode(actorURL.AbsolutePath),
                     name = actorNode.SelectSingleText(".//p/@title"),
                     imageURL = actorNode.SelectSingleText(".//img/@src");
@@ -43,18 +43,15 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Person(),
-            };
+            var result = SceneResult.EmptyPerson();
 
             var actorURL = Helper.Decode(sceneID[0]);
             if (!actorURL.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
-                actorURL = Helper.GetSearchBaseURL(siteNum) + actorURL;
+                actorURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + actorURL;
             }
 
-            var actorData = await HTML.ElementFromURL(actorURL, cancellationToken).ConfigureAwait(false);
+            var actorData = await Fetcher.Html(actorURL, cancellationToken).ConfigureAwait(false);
 
             result.Item.ExternalId = actorURL;
 
@@ -68,7 +65,7 @@ namespace PhoenixAdult.Sites
                 .Replace("Born On", string.Empty, StringComparison.OrdinalIgnoreCase)
                 .Trim();
 
-            if (DateTime.TryParseExact(actorDate, "MMMM d, yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var sceneDateObj))
+            if (DateParser.TryParseExact(actorDate, "MMMM d, yyyy") is DateTime sceneDateObj)
             {
                 result.Item.PremiereDate = sceneDateObj;
             }
@@ -102,10 +99,10 @@ namespace PhoenixAdult.Sites
             var actorURL = Helper.Decode(sceneID[0]);
             if (!actorURL.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
-                actorURL = Helper.GetSearchBaseURL(siteNum) + actorURL;
+                actorURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + actorURL;
             }
 
-            var actorData = await HTML.ElementFromURL(actorURL, cancellationToken).ConfigureAwait(false);
+            var actorData = await Fetcher.Html(actorURL, cancellationToken).ConfigureAwait(false);
 
             var img = actorData.SelectSingleText("//div[contains(@class, 'image-container')]//a/img/@src");
             if (!string.IsNullOrEmpty(img))

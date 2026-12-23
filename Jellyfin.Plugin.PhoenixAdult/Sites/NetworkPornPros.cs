@@ -15,7 +15,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class NetworkPornPros : IProviderBase
+    internal class NetworkPornPros : IProviderBase
     {
         private static readonly Dictionary<string, string[]> Genres = new Dictionary<string, string[]>
         {
@@ -50,7 +50,7 @@ namespace PhoenixAdult.Sites
             }
 
             // The API wants the bare domain plus the x-site header.
-            var baseUri = new Uri(Helper.GetSearchBaseURL(siteNum));
+            var baseUri = new Uri(Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)));
             var apiHost = baseUri.Host.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? baseUri.Host.Substring(4) : baseUri.Host;
 
             foreach (var candidate in candidates)
@@ -73,7 +73,7 @@ namespace PhoenixAdult.Sites
                 {
                     release = JObject.Parse(httpResult.Content);
                 }
-                catch (Exception e)
+                catch (Exception e) when (!cancellationToken.IsCancellationRequested)
                 {
                     Logger.Error($"PornPros API parse error for {slug}: {e.Message}");
                     continue;
@@ -109,11 +109,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             if (sceneID == null)
             {
@@ -123,16 +119,16 @@ namespace PhoenixAdult.Sites
             var sceneURL = Helper.Decode(sceneID[0]);
             if (!sceneURL.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
-                sceneURL = Helper.GetSearchBaseURL(siteNum) + sceneURL;
+                sceneURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneURL;
             }
 
-            var subSite = Helper.GetSearchSiteName(siteNum);
+            var subSite = Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum));
 
             // Prefer the Nuxt API: /api/releases/{slug} returns the full JSON.
             var slug = new Uri(sceneURL).AbsolutePath.TrimEnd('/').Split('/').LastOrDefault();
             if (!string.IsNullOrEmpty(slug))
             {
-                var baseUri = new Uri(Helper.GetSearchBaseURL(siteNum));
+                var baseUri = new Uri(Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)));
                 var apiHost = baseUri.Host.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? baseUri.Host.Substring(4) : baseUri.Host;
                 var apiURL = $"https://{apiHost}/api/releases/{slug}";
                 var headers = new Dictionary<string, string> { { "x-site", apiHost } };
@@ -144,7 +140,7 @@ namespace PhoenixAdult.Sites
                     {
                         apiRelease = JObject.Parse(apiHttp.Content);
                     }
-                    catch (Exception e)
+                    catch (Exception e) when (!cancellationToken.IsCancellationRequested)
                     {
                         Logger.Error($"PornPros API parse error in Update for {slug}: {e.Message}");
                         apiRelease = null;
@@ -193,7 +189,7 @@ namespace PhoenixAdult.Sites
                 }
             }
 
-            var sceneData = await HTML.ElementFromURL(sceneURL, cancellationToken).ConfigureAwait(false);
+            var sceneData = await Fetcher.Html(sceneURL, cancellationToken).ConfigureAwait(false);
 
             result.Item.ExternalId = sceneURL;
 
@@ -301,14 +297,14 @@ namespace PhoenixAdult.Sites
             var sceneURL = Helper.Decode(sceneID[0]);
             if (!sceneURL.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
-                sceneURL = Helper.GetSearchBaseURL(siteNum) + sceneURL;
+                sceneURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneURL;
             }
 
             // Prefer the Nuxt API: posterUrl plus thumbUrls.
             var slug = new Uri(sceneURL).AbsolutePath.TrimEnd('/').Split('/').LastOrDefault();
             if (!string.IsNullOrEmpty(slug))
             {
-                var baseUri = new Uri(Helper.GetSearchBaseURL(siteNum));
+                var baseUri = new Uri(Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)));
                 var apiHost = baseUri.Host.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? baseUri.Host.Substring(4) : baseUri.Host;
                 var apiURL = $"https://{apiHost}/api/releases/{slug}";
                 var headers = new Dictionary<string, string> { { "x-site", apiHost } };
@@ -320,7 +316,7 @@ namespace PhoenixAdult.Sites
                     {
                         apiRelease = JObject.Parse(apiHttp.Content);
                     }
-                    catch (Exception e)
+                    catch (Exception e) when (!cancellationToken.IsCancellationRequested)
                     {
                         Logger.Error($"PornPros API parse error in GetImages for {slug}: {e.Message}");
                         apiRelease = null;
@@ -369,7 +365,7 @@ namespace PhoenixAdult.Sites
                 }
             }
 
-            var sceneData = await HTML.ElementFromURL(sceneURL, cancellationToken).ConfigureAwait(false);
+            var sceneData = await Fetcher.Html(sceneURL, cancellationToken).ConfigureAwait(false);
 
             var img = sceneData.SelectSingleText("//video[@id='player']/@poster");
             if (!string.IsNullOrEmpty(img))

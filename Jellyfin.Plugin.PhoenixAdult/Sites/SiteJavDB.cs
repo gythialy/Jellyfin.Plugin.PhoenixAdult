@@ -6,9 +6,6 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using HtmlAgilityPack;
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Providers;
@@ -24,7 +21,7 @@ namespace PhoenixAdult.Sites
     /// Search and censored detail pages need no account; actor pages and uncensored titles need a session.
     /// One search sends a single request, the site meters quota per IP.
     /// </summary>
-    public class SiteJavDB : IProviderBase
+    internal class SiteJavDB : IProviderBase
     {
         /// <summary>JavDB image CDN (public).</summary>
         private const string CdnBaseUrl = "https://c0.jdbstatic.com";
@@ -111,7 +108,7 @@ namespace PhoenixAdult.Sites
                     // Meta date maps to PremiereDate so the dialog shows it and results can be sorted.
                     var metaDate = card.SelectSingleNode(".//div[contains(@class, 'meta')]")?.InnerText.Trim();
                     if (!string.IsNullOrEmpty(metaDate)
-                        && DateTime.TryParseExact(metaDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var metaDateValue))
+                        && DateParser.TryParseExact(metaDate, "yyyy-MM-dd") is DateTime metaDateValue)
                     {
                         res.PremiereDate = metaDateValue;
                         res.ProductionYear = metaDateValue.Year;
@@ -134,7 +131,7 @@ namespace PhoenixAdult.Sites
                     break;
                 }
             }
-            catch (Exception e)
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
                 Logger.Error($"[JavDB] Search failed for '{searchTitle}': {e.Message}");
             }
@@ -144,11 +141,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             if (siteNum == null || sceneID == null || sceneID.Length == 0)
             {
@@ -326,12 +319,12 @@ namespace PhoenixAdult.Sites
 
                 if (!string.IsNullOrEmpty(director))
                 {
-                    result.AddPerson(new PersonInfo { Name = director, Type = PersonKind.Director });
+                    result.AddPerson(new PersonInfo { Name = director, Type = PlatformAdapter.Director });
                 }
 
                 foreach (var actor in actors)
                 {
-                    result.AddPerson(new PersonInfo { Name = actor, Type = PersonKind.Actor });
+                    result.AddPerson(new PersonInfo { Name = actor, Type = PlatformAdapter.Actor });
                 }
 
                 var cover = PickCover(sceneData);
@@ -340,7 +333,7 @@ namespace PhoenixAdult.Sites
                     result.Item.SetImage(new ItemImageInfo { Path = cover, Type = ImageType.Primary }, 0);
                 }
             }
-            catch (Exception e)
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
                 Logger.Error($"[JavDB] Update failed for '{sceneURL}': {e.Message}");
             }
@@ -407,7 +400,7 @@ namespace PhoenixAdult.Sites
                     result.Add(new RemoteImageInfo { Type = ImageType.Backdrop, Url = href });
                 }
             }
-            catch (Exception e)
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
                 Logger.Error($"[JavDB] GetImages failed for '{sceneURL}': {e.Message}");
             }
@@ -421,11 +414,11 @@ namespace PhoenixAdult.Sites
             var baseUrl = string.Empty;
             try
             {
-                baseUrl = Helper.GetSearchBaseURL(siteNum);
+                baseUrl = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum));
             }
-            catch (Exception)
+            catch (NullReferenceException)
             {
-                // Group 255 may be unregistered; use the built-in URL.
+                // Site list not loaded yet: use the built-in URL.
             }
 
             if (string.IsNullOrWhiteSpace(baseUrl))
@@ -442,11 +435,11 @@ namespace PhoenixAdult.Sites
             var searchUrl = string.Empty;
             try
             {
-                searchUrl = Helper.GetSearchSearchURL(siteNum);
+                searchUrl = Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum));
             }
-            catch (Exception)
+            catch (NullReferenceException)
             {
-                // Same as above: use the built-in path when unavailable.
+                // Site list not loaded yet: use the built-in path.
             }
 
             if (string.IsNullOrWhiteSpace(searchUrl))
@@ -483,8 +476,9 @@ namespace PhoenixAdult.Sites
             {
                 raw = Plugin.Instance?.Configuration?.JavDBCookie;
             }
-            catch (Exception)
+            catch (ObjectDisposedException)
             {
+                // Plugin configuration is gone during shutdown.
                 return null;
             }
 
@@ -535,7 +529,7 @@ namespace PhoenixAdult.Sites
                     return html;
                 }
             }
-            catch (Exception e)
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
                 Logger.Debug($"[JavDB] Direct request failed for '{url}': {e.Message}");
             }
@@ -545,7 +539,7 @@ namespace PhoenixAdult.Sites
                 var html = await Fetcher.Html(url, cancellationToken, headers, cookies).ConfigureAwait(false);
                 return IsUsable(html) ? html : null;
             }
-            catch (Exception e)
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
                 Logger.Error($"[JavDB] Fallback request failed for '{url}': {e.Message}");
                 return null;
@@ -564,8 +558,9 @@ namespace PhoenixAdult.Sites
             {
                 return !string.IsNullOrWhiteSpace(node.OuterHtml);
             }
-            catch (Exception)
+            catch (InvalidOperationException)
             {
+                // Malformed node: HtmlAgilityPack throws while walking it.
                 return false;
             }
         }
@@ -621,7 +616,7 @@ namespace PhoenixAdult.Sites
                     return decoded;
                 }
             }
-            catch (Exception)
+            catch (FormatException)
             {
                 // Non-Base58 input throws FormatException; treat it as a raw value.
             }
@@ -783,8 +778,9 @@ namespace PhoenixAdult.Sites
                 return !string.IsNullOrEmpty(html)
                     && html.IndexOf("<title>登入 |", StringComparison.Ordinal) >= 0;
             }
-            catch (Exception)
+            catch (InvalidOperationException)
             {
+                // Malformed node: HtmlAgilityPack throws while walking it.
                 return false;
             }
         }
@@ -833,7 +829,7 @@ namespace PhoenixAdult.Sites
             }
 
             var text = $"{match.Groups["year"].Value}-{match.Groups["mon"].Value}-{match.Groups["day"].Value}";
-            if (DateTime.TryParseExact(text, "yyyy-M-d", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
+            if (DateParser.TryParseExact(text, "yyyy-M-d") is DateTime date
                 && date.Year >= 1990 && date.Year <= DateTime.UtcNow.Year + 1)
             {
                 return date;

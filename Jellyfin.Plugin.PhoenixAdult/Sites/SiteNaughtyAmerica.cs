@@ -16,7 +16,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class SiteNaughtyAmerica : IProviderBase
+    internal class SiteNaughtyAmerica : IProviderBase
     {
         private const string ApiBase = "https://api.naughtyapi.com/tools/scenes/scenes";
 
@@ -69,11 +69,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             if (sceneID == null)
             {
@@ -204,7 +200,7 @@ namespace PhoenixAdult.Sites
             var sceneUrl = (string)sceneData["scene_url"];
             if (!string.IsNullOrEmpty(sceneUrl))
             {
-                var pageHtml = await HTML.ElementFromURL(sceneUrl, cancellationToken);
+                var pageHtml = await Fetcher.Html(sceneUrl, cancellationToken);
                 var ogNode = pageHtml?.SelectSingleNode("//meta[@property='og:image']");
                 var ogImageUrl = ogNode?.GetAttributeValue("content", string.Empty);
                 if (!string.IsNullOrEmpty(ogImageUrl))
@@ -269,23 +265,24 @@ namespace PhoenixAdult.Sites
                 return result;
             }
 
-            foreach (var cdn in Enumerable.Range(1, 5))
-            {
-                foreach (var ext in new[] { "jpg", "webp" })
-                {
-                    foreach (var size in new[] { "1499x944c", "1279x852c" })
-                    {
-                        var candidate = $"https://images{cdn}.naughtycdn.com/cms/nacmscontent/v1/scenes/{imageInsert}/scene/horizontal/{size}.{ext}";
-                        if (!await HTTP.IsUrlLoadable(candidate, cancellationToken).ConfigureAwait(false))
-                        {
-                            continue;
-                        }
+            // Probe the candidates in parallel and take the first that loads: serially, twenty
+            // HEAD requests overran the per-result budget and most dialog thumbnails stayed empty.
+            var candidates = (from cdn in Enumerable.Range(1, 5)
+                              from ext in new[] { "jpg", "webp" }
+                              from size in new[] { "1499x944c", "1279x852c" }
+                              select $"https://images{cdn}.naughtycdn.com/cms/nacmscontent/v1/scenes/{imageInsert}/scene/horizontal/{size}.{ext}").ToList();
 
-                        result.Add(new RemoteImageInfo { Url = candidate, Type = ImageType.Primary });
-                        result.Add(new RemoteImageInfo { Url = candidate, Type = ImageType.Backdrop });
-                        return result;
-                    }
-                }
+            var probes = candidates.Select(async candidate => (Url: candidate,
+                Ok: await HTTP.IsUrlLoadable(candidate, cancellationToken).ConfigureAwait(false))).ToList();
+            var loaded = (await Task.WhenAll(probes).ConfigureAwait(false))
+                .Where(o => o.Ok)
+                .Select(o => o.Url)
+                .FirstOrDefault();
+
+            if (loaded != null)
+            {
+                result.Add(new RemoteImageInfo { Url = loaded, Type = ImageType.Primary });
+                result.Add(new RemoteImageInfo { Url = loaded, Type = ImageType.Backdrop });
             }
 
             return result;

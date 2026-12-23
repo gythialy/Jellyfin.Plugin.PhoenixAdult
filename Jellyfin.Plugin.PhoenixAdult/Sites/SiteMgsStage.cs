@@ -21,7 +21,7 @@ namespace PhoenixAdult.Sites
     /// Detail is /product/product_detail/{id}/ with tr/th fields.
     /// Non-JP IPs get a CloudFront 403, so it uses Fetcher with adc=1 and age_check_done=1.
     /// </summary>
-    public class SiteMgsStage : IProviderBase
+    internal class SiteMgsStage : IProviderBase
     {
         private const string ProductPath = "/product/product_detail/";
 
@@ -50,14 +50,14 @@ namespace PhoenixAdult.Sites
             {
                 try
                 {
-                    var directURL = Helper.GetSearchBaseURL(siteNum) + ProductPath + Uri.EscapeDataString(movieID) + "/";
+                    var directURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + ProductPath + Uri.EscapeDataString(movieID) + "/";
                     var direct = await Helper.GetSearchResultsFromUpdate(this, siteNum, new[] { Helper.Encode(directURL) }, searchDate, cancellationToken).ConfigureAwait(false);
                     if (direct.Any())
                     {
                         return direct;
                     }
                 }
-                catch (Exception e)
+                catch (Exception e) when (!cancellationToken.IsCancellationRequested)
                 {
                     Logger.Error($"[MGSStage] Direct lookup failed for '{movieID}': {e.Message}");
                 }
@@ -65,7 +65,7 @@ namespace PhoenixAdult.Sites
 
             try
             {
-                var url = Helper.GetSearchSearchURL(siteNum) + Uri.EscapeDataString(movieID.Length > 0 ? movieID : searchTitle);
+                var url = Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum)) + Uri.EscapeDataString(movieID.Length > 0 ? movieID : searchTitle);
                 var searchData = await Fetcher.Html(url, cancellationToken, null, DefaultCookies).ConfigureAwait(false);
 
                 var items = searchData.SelectNodesSafe("//*[@id='center_column']//ul[contains(@class, 'product_list')]/li");
@@ -89,7 +89,7 @@ namespace PhoenixAdult.Sites
 
                     var sceneURL = href.StartsWith("http", StringComparison.OrdinalIgnoreCase)
                         ? href
-                        : new Uri(new Uri(Helper.GetSearchBaseURL(siteNum)), href).ToString();
+                        : new Uri(new Uri(Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))), href).ToString();
 
                     var name = item.SelectSingleText(".//a[contains(@class, 'title')]");
                     if (string.IsNullOrEmpty(name))
@@ -110,7 +110,7 @@ namespace PhoenixAdult.Sites
 
                     if (!string.IsNullOrEmpty(img) && !img.StartsWith("http", StringComparison.OrdinalIgnoreCase))
                     {
-                        img = new Uri(new Uri(Helper.GetSearchBaseURL(siteNum)), img).ToString();
+                        img = new Uri(new Uri(Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))), img).ToString();
                     }
 
                     var res = new RemoteSearchResult
@@ -129,7 +129,7 @@ namespace PhoenixAdult.Sites
                     result.Add(res);
                 }
             }
-            catch (Exception e)
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
                 Logger.Error($"[MGSStage] Search failed for '{searchTitle}': {e.Message}");
             }
@@ -139,11 +139,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             if (siteNum == null || sceneID == null || sceneID.Length == 0)
             {
@@ -158,7 +154,7 @@ namespace PhoenixAdult.Sites
 
             if (!sceneURL.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
-                sceneURL = Helper.GetSearchBaseURL(siteNum) + sceneURL;
+                sceneURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneURL;
             }
 
             var sceneData = await Fetcher.Html(sceneURL, cancellationToken, null, DefaultCookies).ConfigureAwait(false);
@@ -281,7 +277,7 @@ namespace PhoenixAdult.Sites
                         if (!result.Item.PremiereDate.HasValue)
                         {
                             var dateText = cell.InnerText.Replace("/", "-", StringComparison.OrdinalIgnoreCase).Trim();
-                            if (DateTime.TryParseExact(dateText, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var sceneDateObj))
+                            if (DateParser.TryParseExact(dateText, "yyyy-MM-dd") is DateTime sceneDateObj)
                             {
                                 result.Item.PremiereDate = sceneDateObj;
                             }
@@ -310,7 +306,7 @@ namespace PhoenixAdult.Sites
             {
                 if (!coverURL.StartsWith("http", StringComparison.OrdinalIgnoreCase))
                 {
-                    coverURL = new Uri(new Uri(Helper.GetSearchBaseURL(siteNum)), coverURL).ToString();
+                    coverURL = new Uri(new Uri(Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))), coverURL).ToString();
                 }
 
                 result.Item.SetImage(new ItemImageInfo { Path = coverURL, Type = ImageType.Primary }, 0);
@@ -340,7 +336,7 @@ namespace PhoenixAdult.Sites
 
             if (!sceneURL.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
-                sceneURL = Helper.GetSearchBaseURL(siteNum) + sceneURL;
+                sceneURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneURL;
             }
 
             var sceneData = await Fetcher.Html(sceneURL, cancellationToken, null, DefaultCookies).ConfigureAwait(false);
@@ -357,7 +353,7 @@ namespace PhoenixAdult.Sites
 
             if (!string.IsNullOrEmpty(cover) && !cover.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
-                cover = new Uri(new Uri(Helper.GetSearchBaseURL(siteNum)), cover).ToString();
+                cover = new Uri(new Uri(Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))), cover).ToString();
             }
 
             if (!string.IsNullOrEmpty(cover))
@@ -376,7 +372,7 @@ namespace PhoenixAdult.Sites
 
                 if (!img.StartsWith("http", StringComparison.OrdinalIgnoreCase))
                 {
-                    img = new Uri(new Uri(Helper.GetSearchBaseURL(siteNum)), img).ToString();
+                    img = new Uri(new Uri(Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))), img).ToString();
                 }
 
                 result.Add(new RemoteImageInfo { Type = ImageType.Primary, Url = img });

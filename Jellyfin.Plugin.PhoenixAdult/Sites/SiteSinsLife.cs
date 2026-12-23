@@ -6,9 +6,6 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using HtmlAgilityPack;
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Providers;
@@ -20,13 +17,13 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class SiteSinsLife : IProviderBase
+    internal class SiteSinsLife : IProviderBase
     {
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
             var result = new List<RemoteSearchResult>();
             var encodedTitle = searchTitle.Replace(" ", "+").ToLower();
-            var url = Helper.GetSearchSearchURL(siteNum) + encodedTitle;
+            var url = Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum)) + encodedTitle;
 
             var http = await HTTP.Request(url, cancellationToken);
             if (http.IsOK)
@@ -70,11 +67,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
             var movie = (Movie)result.Item;
             var sceneURL = Helper.Decode(sceneID[0]);
             if (!sceneURL.StartsWith("http"))
@@ -101,7 +94,7 @@ namespace PhoenixAdult.Sites
             }
 
             movie.AddStudio("SinsLife");
-            movie.AddCollection(Helper.GetSearchSiteName(siteNum));
+            movie.AddCollection(Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum)));
 
             var dateNode = doc.DocumentNode.SelectSingleNode("//div[4]/div/div[2]/div/div/div[2]/div[1]/div/div[1]");
             if (dateNode != null)
@@ -109,12 +102,12 @@ namespace PhoenixAdult.Sites
                 var dateText = dateNode.InnerText.Replace("Release Date:", string.Empty).Trim();
 
                 // Format: %B %d, %Y => "December 31, 2020"
-                if (DateTime.TryParseExact(dateText, "MMMM d, yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
+                if (DateParser.TryParseExact(dateText, "MMMM d, yyyy") is DateTime date)
                 {
                     movie.PremiereDate = date;
                     movie.ProductionYear = date.Year;
                 }
-                else if (DateTime.TryParse(dateText, out var date2))
+                else if (DateParser.TryParseInvariant(dateText, out var date2))
                 {
                     movie.PremiereDate = date2;
                     movie.ProductionYear = date2.Year;
@@ -142,7 +135,7 @@ namespace PhoenixAdult.Sites
                 foreach (var actorLink in actorNodes)
                 {
                     var actorName = actorLink.InnerText.Trim();
-                    ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actorName, Type = PersonKind.Actor });
+                    ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actorName, Type = PlatformAdapter.Actor });
                 }
             }
 

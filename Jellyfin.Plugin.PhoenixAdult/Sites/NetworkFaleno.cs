@@ -24,22 +24,22 @@ namespace PhoenixAdult.Sites
     /// detail {base}/works/{slug}/ with fields in .bar02_works / .box_works01_*.
     /// XSERVER answers 403 to CN IPs even through FlareSolverr, so a failure returns an empty result.
     /// </summary>
-    public class NetworkFaleno : IProviderBase
+    internal class NetworkFaleno : IProviderBase
     {
         // Code fragment from the title (DLDSS-339 / FSDSS 754 / fcdss072).
         private static readonly Regex JavIdRegex = new Regex(
             @"(?<![A-Za-z0-9])([A-Za-z]{2,10})[-_ ]?([0-9]{2,5})(?![0-9])",
-            RegexOptions.CultureInvariant);
+            RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
         // Slug style code: dldss339 / fsdss754.
         private static readonly Regex SlugRegex = new Regex(
             @"^([A-Za-z]+)([0-9]+)$",
-            RegexOptions.CultureInvariant);
+            RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
         // Runtime "120 min".
         private static readonly Regex RuntimeRegex = new Regex(
             @"([0-9]+)\s*分",
-            RegexOptions.CultureInvariant);
+            RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
         private static readonly string[] DateFormats =
         {
@@ -152,7 +152,7 @@ namespace PhoenixAdult.Sites
                     }
                 }
             }
-            catch (Exception e)
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
                 Logger.Error($"NetworkFaleno search failed ({searchTitle}): {e.Message}");
             }
@@ -162,11 +162,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             if (siteNum == null || siteNum.Length < 2 || sceneID == null || sceneID.Length == 0)
             {
@@ -288,7 +284,7 @@ namespace PhoenixAdult.Sites
             {
                 return await Fetcher.Html(url, cancellationToken).ConfigureAwait(false);
             }
-            catch (Exception e)
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
                 Logger.Debug($"NetworkFaleno fetch failed ({url}): {e.Message}");
                 return null;

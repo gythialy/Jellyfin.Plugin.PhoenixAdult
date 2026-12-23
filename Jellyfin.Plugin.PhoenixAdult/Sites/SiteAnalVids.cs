@@ -5,9 +5,6 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using HtmlAgilityPack;
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Providers;
@@ -20,7 +17,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class SiteAnalVids : IProviderBase
+    internal class SiteAnalVids : IProviderBase
     {
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
@@ -37,7 +34,7 @@ namespace PhoenixAdult.Sites
             {
                 try
                 {
-                    string sceneUrl = $"{Helper.GetSearchBaseURL(siteNum)}/watch/{sceneId}";
+                    string sceneUrl = $"{Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))}/watch/{sceneId}";
                     string curId = Helper.Encode(sceneUrl);
                     var httpResult = await HTTP.Request(sceneUrl, HttpMethod.Get, cancellationToken);
                     if (httpResult.IsOK)
@@ -57,7 +54,7 @@ namespace PhoenixAdult.Sites
                 }
             }
 
-            var searchHttp = await HTTP.Request(Helper.GetSearchSearchURL(siteNum) + searchTitle, HttpMethod.Get, cancellationToken);
+            var searchHttp = await HTTP.Request(Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum)) + searchTitle, HttpMethod.Get, cancellationToken);
             if (searchHttp.IsOK)
             {
                 var searchResults = JObject.Parse(searchHttp.Content);
@@ -88,16 +85,12 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             string sceneUrl = Helper.Decode(sceneID[0]);
             if (!sceneUrl.StartsWith("http"))
             {
-                sceneUrl = Helper.GetSearchBaseURL(siteNum) + sceneUrl;
+                sceneUrl = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneUrl;
             }
 
             var httpResult = await HTTP.Request(sceneUrl, HttpMethod.Get, cancellationToken);
@@ -121,7 +114,7 @@ namespace PhoenixAdult.Sites
             }
 
             var dateNode = detailsPageElements.SelectSingleNode("//i[contains(@class,'bi-calendar3')]");
-            if (dateNode != null && DateTime.TryParse(dateNode.InnerText, out var parsedDate))
+            if (dateNode != null && DateParser.TryParseInvariant(dateNode.InnerText, out var parsedDate))
             {
                 movie.PremiereDate = parsedDate;
                 movie.ProductionYear = parsedDate.Year;
@@ -151,13 +144,13 @@ namespace PhoenixAdult.Sites
                         actorPhotoUrl = actorPage.SelectSingleNode("//div[contains(@class,'model')]//img")?.GetAttributeValue("src", string.Empty);
                     }
 
-                    ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actorName, Type = PersonKind.Actor, ImageUrl = actorPhotoUrl });
+                    ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actorName, Type = PlatformAdapter.Actor, ImageUrl = actorPhotoUrl });
                 }
             }
 
             if (tagline == "Giorgio Grandi" || tagline == "Giorgio's Lab")
             {
-                ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = "Giorgio Grandi", Type = PersonKind.Director });
+                ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = "Giorgio Grandi", Type = PlatformAdapter.Director });
             }
 
             return result;
@@ -169,7 +162,7 @@ namespace PhoenixAdult.Sites
             string sceneUrl = Helper.Decode(sceneID[0]);
             if (!sceneUrl.StartsWith("http"))
             {
-                sceneUrl = Helper.GetSearchBaseURL(siteNum) + sceneUrl;
+                sceneUrl = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneUrl;
             }
 
             var httpResult = await HTTP.Request(sceneUrl, HttpMethod.Get, cancellationToken);

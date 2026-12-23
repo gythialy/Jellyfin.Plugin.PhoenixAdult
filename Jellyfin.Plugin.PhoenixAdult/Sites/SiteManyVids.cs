@@ -17,7 +17,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class SiteManyVids : IProviderBase
+    internal class SiteManyVids : IProviderBase
     {
         private const string TitleWatermark = " - Manyvids";
         private readonly Regex tagsListMatch = new Regex("tagsIdsList = \"([\\d,]+)\"", RegexOptions.Compiled);
@@ -36,7 +36,7 @@ namespace PhoenixAdult.Sites
                 return result;
             }
 
-            var sceneURL = new Uri(Helper.GetSearchBaseURL(siteNum) + $"/Video/{sceneIDx}");
+            var sceneURL = new Uri(Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + $"/Video/{sceneIDx}");
             var sceneID = new List<string> { Helper.Encode(sceneURL.AbsolutePath) };
 
             if (searchDate.HasValue)
@@ -55,11 +55,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             if (sceneID == null)
             {
@@ -71,7 +67,7 @@ namespace PhoenixAdult.Sites
 
             if (!sceneURL.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
-                sceneURL = Helper.GetSearchBaseURL(siteNum) + sceneURL;
+                sceneURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneURL;
             }
 
             if (sceneID.Length > 1)
@@ -79,7 +75,7 @@ namespace PhoenixAdult.Sites
                 sceneDate = sceneID[1];
             }
 
-            var sceneData = await HTML.ElementFromURL(sceneURL, cancellationToken).ConfigureAwait(false);
+            var sceneData = await Fetcher.Html(sceneURL, cancellationToken).ConfigureAwait(false);
 
             var applicationLD = sceneData.SelectSingleText("//script[@id='applicationLD']");
             var metadata = string.IsNullOrEmpty(applicationLD)
@@ -112,7 +108,7 @@ namespace PhoenixAdult.Sites
 
             if (!string.IsNullOrEmpty(sceneDate))
             {
-                if (DateTime.TryParseExact(sceneDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var sceneDateObj))
+                if (DateParser.TryParseExact(sceneDate, "yyyy-MM-dd") is DateTime sceneDateObj)
                 {
                     result.Item.PremiereDate = sceneDateObj;
                 }
@@ -139,10 +135,10 @@ namespace PhoenixAdult.Sites
             var sceneURL = Helper.Decode(sceneID[0]);
             if (!sceneURL.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
-                sceneURL = Helper.GetSearchBaseURL(siteNum) + sceneURL;
+                sceneURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneURL;
             }
 
-            var data = await HTML.ElementFromURL(sceneURL, cancellationToken).ConfigureAwait(false);
+            var data = await Fetcher.Html(sceneURL, cancellationToken).ConfigureAwait(false);
 
             var imgUrl = data.SelectSingleText("//div[@id='rmpPlayer']/@data-video-screenshot");
             if (!string.IsNullOrEmpty(imgUrl))
@@ -180,7 +176,7 @@ namespace PhoenixAdult.Sites
             {
                 { "x-requested-with", "XMLHttpRequest" },
             };
-            var url = Helper.GetSearchBaseURL(siteNum) + $"/includes/json/vid_categories.php?mvtoken={mvToken}";
+            var url = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + $"/includes/json/vid_categories.php?mvtoken={mvToken}";
             var http = await HTTP.Request(url, cancellationToken, headers).ConfigureAwait(false);
             if (http.IsOK)
             {

@@ -14,7 +14,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class SiteFit18 : IProviderBase
+    internal class SiteFit18 : IProviderBase
     {
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
@@ -24,7 +24,7 @@ namespace PhoenixAdult.Sites
                 return result;
             }
 
-            var rootUrl = Helper.GetSearchSearchURL(siteNum);
+            var rootUrl = Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum));
             var searchResultsURLs = new List<string>();
 
             var searchResults = await GoogleSearch.GetSearchResults(searchTitle, siteNum, cancellationToken).ConfigureAwait(false);
@@ -59,11 +59,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             if (sceneID == null || siteNum == null)
             {
@@ -75,7 +71,7 @@ namespace PhoenixAdult.Sites
 
             if (!sceneURL.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
-                sceneURL = Helper.GetSearchBaseURL(siteNum) + sceneURL;
+                sceneURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneURL;
             }
 
             if (sceneID.Length > 1)
@@ -86,7 +82,7 @@ namespace PhoenixAdult.Sites
             result.Item.ExternalId = sceneURL;
             result.Item.AddStudio("Fit18");
 
-            var sceneData = await HTML.ElementFromURL(sceneURL, cancellationToken).ConfigureAwait(false);
+            var sceneData = await Fetcher.Html(sceneURL, cancellationToken).ConfigureAwait(false);
 
             var title = sceneData.SelectSingleText("//div[@class='info']/h1").Trim();
             result.Item.Name = title;
@@ -116,8 +112,8 @@ namespace PhoenixAdult.Sites
             foreach (var performerNode in performerNodes)
             {
                 var name = performerNode.InnerText;
-                var performerUrl = Helper.GetSearchBaseURL(siteNum) + performerNode.Attributes["href"].Value;
-                var performerPage = await HTML.ElementFromURL(performerUrl, cancellationToken).ConfigureAwait(false);
+                var performerUrl = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + performerNode.Attributes["href"].Value;
+                var performerPage = await Fetcher.Html(performerUrl, cancellationToken).ConfigureAwait(false);
 
                 var performerImageNode = performerPage.SelectSingleNode("//picture/img");
                 result.AddPerson(new PersonInfo
@@ -142,10 +138,10 @@ namespace PhoenixAdult.Sites
             var sceneURL = Helper.Decode(sceneID[0]);
             if (!sceneURL.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
-                sceneURL = Helper.GetSearchBaseURL(siteNum) + sceneURL;
+                sceneURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneURL;
             }
 
-            var sceneData = await HTML.ElementFromURL(sceneURL, cancellationToken).ConfigureAwait(false);
+            var sceneData = await Fetcher.Html(sceneURL, cancellationToken).ConfigureAwait(false);
             var posterNode = sceneData.SelectSingleNode("//a[div[@class='play']]/img");
             result.Add(new RemoteImageInfo
             {

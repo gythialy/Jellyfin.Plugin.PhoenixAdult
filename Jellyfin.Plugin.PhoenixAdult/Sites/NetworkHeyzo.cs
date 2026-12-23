@@ -24,7 +24,7 @@ namespace PhoenixAdult.Sites
     /// <summary>
     /// HEYZO metadata API with the legacy movie page as a compatibility fallback.
     /// </summary>
-    public class NetworkHeyzo : IProviderBase
+    internal class NetworkHeyzo : IProviderBase
     {
         private const string ApiUrlFormat = "https://www.heyzo.com/api/v1/movie?movieId={0}";
         private const string MovieUrlFormat = "https://www.heyzo.com/movie/{0}";
@@ -41,11 +41,11 @@ namespace PhoenixAdult.Sites
 
         private static readonly Regex MovieIdRegex = new Regex(
             @"^(?:HEYZO[-_])?(?<id>[0-9]+)$",
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
         private static readonly Regex MoviePathRegex = new Regex(
             @"/movie(?:pages)?/(?<id>[0-9]+)(?:/|$)",
-            RegexOptions.CultureInvariant);
+            RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
@@ -66,7 +66,7 @@ namespace PhoenixAdult.Sites
             if (!string.IsNullOrEmpty(movieID))
             {
                 // Keep the stored ProviderId stable for existing libraries; Update accepts both URL forms.
-                var sceneURL = new Uri(Helper.GetSearchBaseURL(siteNum) + $"/moviepages/{movieID}/index.html");
+                var sceneURL = new Uri(Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + $"/moviepages/{movieID}/index.html");
                 var sceneID = new string[] { Helper.Encode(sceneURL.AbsolutePath) };
 
                 var searchResult = await Helper.GetSearchResultsFromUpdate(this, siteNum, sceneID, searchDate, cancellationToken).ConfigureAwait(false);
@@ -77,17 +77,17 @@ namespace PhoenixAdult.Sites
             }
             else
             {
-                var url = string.Format(CultureInfo.InvariantCulture, Helper.GetSearchSearchURL(siteNum), searchTitle);
-                var data = await HTML.ElementFromURL(url, cancellationToken).ConfigureAwait(false);
+                var url = string.Format(CultureInfo.InvariantCulture, Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum)), searchTitle);
+                var data = await Fetcher.Html(url, cancellationToken).ConfigureAwait(false);
 
                 var searchResults = data.SelectNodesSafe("//div[@id='movies']//div[contains(@class, 'movie')]");
                 foreach (var searchResult in searchResults)
                 {
-                    var sceneURL = new Uri(Helper.GetSearchBaseURL(siteNum) + $"/en/?v={searchResult.SelectSingleText(".//a/@href")}");
+                    var sceneURL = new Uri(Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + $"/en/?v={searchResult.SelectSingleText(".//a/@href")}");
                     string curID = Helper.Encode(sceneURL.AbsolutePath),
                         sceneName = searchResult.SelectSingleText(".//a[@class='actor']"),
                         sceneDate = searchResult.SelectSingleText(".//p[@class='release']").Replace("Release:", string.Empty, StringComparison.OrdinalIgnoreCase).Trim(),
-                        scenePoster = Helper.GetSearchBaseURL(siteNum) + searchResult.SelectSingleText(".//img/@data-original");
+                        scenePoster = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + searchResult.SelectSingleText(".//img/@data-original");
 
                     var res = new RemoteSearchResult
                     {
@@ -96,7 +96,7 @@ namespace PhoenixAdult.Sites
                         ImageUrl = scenePoster,
                     };
 
-                    if (DateTime.TryParseExact(sceneDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var sceneDateObj))
+                    if (DateParser.TryParseExact(sceneDate, "yyyy-MM-dd") is DateTime sceneDateObj)
                     {
                         res.PremiereDate = sceneDateObj;
                     }
@@ -110,11 +110,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             if (sceneID == null || sceneID.Length == 0 || string.IsNullOrWhiteSpace(sceneID[0]))
             {
@@ -238,7 +234,7 @@ namespace PhoenixAdult.Sites
                 return absolute.AbsoluteUri;
             }
 
-            var baseUrl = Helper.GetSearchBaseURL(siteNum);
+            var baseUrl = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum));
             return Uri.TryCreate(baseUrl, UriKind.Absolute, out var baseUri)
                 ? new Uri(baseUri, sceneUrl).AbsoluteUri
                 : sceneUrl;

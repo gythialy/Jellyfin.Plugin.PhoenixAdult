@@ -4,9 +4,6 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using HtmlAgilityPack;
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Providers;
@@ -18,7 +15,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class SiteBrandNewAmateurs : IProviderBase
+    internal class SiteBrandNewAmateurs : IProviderBase
     {
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
@@ -40,7 +37,7 @@ namespace PhoenixAdult.Sites
 
             for (var page = 1; page <= 5; page++)
             {
-                var searchUrl = $"{Helper.GetSearchSearchURL(siteNum)}{page}/latest/";
+                var searchUrl = $"{Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum))}{page}/latest/";
                 var http = await HTTP.Request(searchUrl, cancellationToken);
                 if (!http.IsOK)
                 {
@@ -80,9 +77,9 @@ namespace PhoenixAdult.Sites
                     var item = new RemoteSearchResult
                     {
                         ProviderIds = { { Plugin.Instance.Name, $"{curID}|{releaseDate}|{actorURL}" } },
-                        Name = $"{titleNoFormatting} [{Helper.GetSearchSiteName(siteNum)}]",
+                        Name = $"{titleNoFormatting} [{Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum))}]",
                         SearchProviderName = Plugin.Instance.Name,
-                        ImageUrl = Helper.GetImageURL(searchResult, Helper.GetSearchBaseURL(siteNum)),
+                        ImageUrl = Helper.GetImageURL(searchResult, Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))),
                     };
                     result.Add(item);
                 }
@@ -99,11 +96,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
             var movie = (Movie)result.Item;
             var providerIds = sceneID[0].Split('|');
             var sceneURL = Helper.Decode(providerIds[0]);
@@ -112,7 +105,7 @@ namespace PhoenixAdult.Sites
 
             if (!sceneURL.StartsWith("http"))
             {
-                sceneURL = Helper.GetSearchBaseURL(siteNum) + sceneURL;
+                sceneURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneURL;
             }
 
             var http = await HTTP.Request(sceneURL, cancellationToken);
@@ -131,7 +124,7 @@ namespace PhoenixAdult.Sites
                 movie.Overview = summaryNode.InnerText.Trim();
             }
 
-            movie.AddStudio(Helper.GetSearchSiteName(siteNum));
+            movie.AddStudio(Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum)));
 
             foreach (var genreLink in doc.DocumentNode.SelectNodes("//ul[./li[contains(., 'Tags:')]]//a"))
             {
@@ -152,12 +145,12 @@ namespace PhoenixAdult.Sites
                 var actorPhotoURL = actorPhotoNode?.GetAttributeValue("src0_3x", string.Empty);
                 if (!actorPhotoURL.StartsWith("http"))
                 {
-                    actorPhotoURL = Helper.GetSearchBaseURL(siteNum) + actorPhotoURL;
+                    actorPhotoURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + actorPhotoURL;
                 }
 
                 if (!string.IsNullOrEmpty(actorName))
                 {
-                    ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actorName, Type = PersonKind.Actor, ImageUrl = actorPhotoURL });
+                    ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actorName, Type = PlatformAdapter.Actor, ImageUrl = actorPhotoURL });
                 }
             }
 
@@ -172,7 +165,7 @@ namespace PhoenixAdult.Sites
 
             if (!sceneURL.StartsWith("http"))
             {
-                sceneURL = Helper.GetSearchBaseURL(siteNum) + sceneURL;
+                sceneURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneURL;
             }
 
             var http = await HTTP.Request(sceneURL, cancellationToken);
@@ -186,7 +179,7 @@ namespace PhoenixAdult.Sites
                     var imgUrl = imageNode.GetAttributeValue("content", string.Empty);
                     if (!imgUrl.StartsWith("http"))
                     {
-                        imgUrl = Helper.GetSearchBaseURL(siteNum) + imgUrl;
+                        imgUrl = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + imgUrl;
                     }
 
                     images.Add(new RemoteImageInfo { Url = imgUrl, Type = ImageType.Primary });

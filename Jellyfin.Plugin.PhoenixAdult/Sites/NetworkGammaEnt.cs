@@ -19,7 +19,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class NetworkGammaEnt : IProviderBase
+    internal class NetworkGammaEnt : IProviderBase
     {
         public static async Task<string> GetAPIKey(int[] siteNum, CancellationToken cancellationToken)
         {
@@ -238,11 +238,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             if (sceneID == null)
             {
@@ -302,7 +298,7 @@ namespace PhoenixAdult.Sites
                 result.Item.AddStudio((string)sceneData["studio_name"]);
             }
 
-            if (DateTime.TryParseExact(sceneID[2], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var sceneDateObj))
+            if (DateParser.TryParseExact(sceneID[2], "yyyy-MM-dd") is DateTime sceneDateObj)
             {
                 result.Item.PremiereDate = sceneDateObj;
             }

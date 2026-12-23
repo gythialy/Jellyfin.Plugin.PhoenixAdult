@@ -14,10 +14,6 @@ using PhoenixAdult.Configuration;
 using PhoenixAdult.Helpers;
 using PhoenixAdult.Helpers.Utils;
 
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
-
 namespace PhoenixAdult.Sites
 {
     /// <summary>
@@ -25,7 +21,7 @@ namespace PhoenixAdult.Sites
     /// Detail is /videos/?id={id} with fields in the #v_introduction table.
     /// An age gate modal sets a cookie before the page loads.
     /// </summary>
-    public class SiteSOD : IProviderBase
+    internal class SiteSOD : IProviderBase
     {
         private const string ProductPath = "/videos/?id=";
 
@@ -49,24 +45,21 @@ namespace PhoenixAdult.Sites
             var movieID = ResolveMovieId(searchTitle);
             if (!string.IsNullOrEmpty(movieID))
             {
-                try
+                var directURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + ProductPath + Uri.EscapeDataString(movieID);
+                var direct = await CallGuard.RunAsync(
+                    $"[SOD] Direct lookup '{movieID}'",
+                    () => Helper.GetSearchResultsFromUpdate(this, siteNum, new[] { Helper.Encode(directURL) }, searchDate, cancellationToken),
+                    new List<RemoteSearchResult>(),
+                    cancellationToken).ConfigureAwait(false);
+                if (direct.Any())
                 {
-                    var directURL = Helper.GetSearchBaseURL(siteNum) + ProductPath + Uri.EscapeDataString(movieID);
-                    var direct = await Helper.GetSearchResultsFromUpdate(this, siteNum, new[] { Helper.Encode(directURL) }, searchDate, cancellationToken).ConfigureAwait(false);
-                    if (direct.Any())
-                    {
-                        return direct;
-                    }
-                }
-                catch (Exception e)
-                {
-                    Logger.Error($"[SOD] Direct lookup failed for '{movieID}': {e.Message}");
+                    return direct;
                 }
             }
 
             try
             {
-                var url = Helper.GetSearchSearchURL(siteNum) + Uri.EscapeDataString(string.IsNullOrEmpty(movieID) ? searchTitle : movieID);
+                var url = Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum)) + Uri.EscapeDataString(string.IsNullOrEmpty(movieID) ? searchTitle : movieID);
                 var searchData = await FetchPage(url, siteNum, cancellationToken).ConfigureAwait(false);
 
                 var items = searchData.SelectNodesSafe("//*[@id='videos_s_mainbox']");
@@ -90,7 +83,7 @@ namespace PhoenixAdult.Sites
 
                     var sceneURL = href.StartsWith("http", StringComparison.OrdinalIgnoreCase)
                         ? href
-                        : new Uri(new Uri(Helper.GetSearchBaseURL(siteNum)), href).ToString();
+                        : new Uri(new Uri(Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))), href).ToString();
 
                     var thumb = item.SelectSingleText(".//div[contains(@class, 'videis_s_img')]/a/img/@src");
                     if (string.IsNullOrEmpty(thumb))
@@ -102,7 +95,7 @@ namespace PhoenixAdult.Sites
                     {
                         if (!thumb.StartsWith("http", StringComparison.OrdinalIgnoreCase))
                         {
-                            thumb = new Uri(new Uri(Helper.GetSearchBaseURL(siteNum)), thumb).ToString();
+                            thumb = new Uri(new Uri(Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))), thumb).ToString();
                         }
 
                         if (thumb.Contains("/thumbnail/now_", StringComparison.OrdinalIgnoreCase))
@@ -139,7 +132,7 @@ namespace PhoenixAdult.Sites
                     result.Add(res);
                 }
             }
-            catch (Exception e)
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
                 Logger.Error($"[SOD] Search failed for '{searchTitle}': {e.Message}");
             }
@@ -149,11 +142,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             if (siteNum == null || sceneID == null || sceneID.Length == 0)
             {
@@ -168,7 +157,7 @@ namespace PhoenixAdult.Sites
 
             if (!sceneURL.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
-                sceneURL = Helper.GetSearchBaseURL(siteNum) + sceneURL;
+                sceneURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneURL;
             }
 
             var sceneData = await FetchPage(sceneURL, siteNum, cancellationToken).ConfigureAwait(false);
@@ -271,7 +260,7 @@ namespace PhoenixAdult.Sites
                         var director = cell.InnerText.Trim();
                         if (!string.IsNullOrEmpty(director))
                         {
-                            result.AddPerson(new PersonInfo { Name = director, Type = PersonKind.Director });
+                            result.AddPerson(new PersonInfo { Name = director, Type = PlatformAdapter.Director });
                         }
 
                         break;
@@ -317,7 +306,7 @@ namespace PhoenixAdult.Sites
             {
                 if (!coverURL.StartsWith("http", StringComparison.OrdinalIgnoreCase))
                 {
-                    coverURL = new Uri(new Uri(Helper.GetSearchBaseURL(siteNum)), coverURL).ToString();
+                    coverURL = new Uri(new Uri(Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))), coverURL).ToString();
                 }
 
                 result.Item.SetImage(new ItemImageInfo { Path = coverURL, Type = ImageType.Primary }, 0);
@@ -347,7 +336,7 @@ namespace PhoenixAdult.Sites
 
             if (!sceneURL.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
-                sceneURL = Helper.GetSearchBaseURL(siteNum) + sceneURL;
+                sceneURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneURL;
             }
 
             var sceneData = await FetchPage(sceneURL, siteNum, cancellationToken).ConfigureAwait(false);
@@ -366,7 +355,7 @@ namespace PhoenixAdult.Sites
             {
                 if (!cover.StartsWith("http", StringComparison.OrdinalIgnoreCase))
                 {
-                    cover = new Uri(new Uri(Helper.GetSearchBaseURL(siteNum)), cover).ToString();
+                    cover = new Uri(new Uri(Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))), cover).ToString();
                 }
 
                 result.Add(new RemoteImageInfo { Type = ImageType.Primary, Url = cover });
@@ -383,7 +372,7 @@ namespace PhoenixAdult.Sites
 
                 if (!img.StartsWith("http", StringComparison.OrdinalIgnoreCase))
                 {
-                    img = new Uri(new Uri(Helper.GetSearchBaseURL(siteNum)), img).ToString();
+                    img = new Uri(new Uri(Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))), img).ToString();
                 }
 
                 result.Add(new RemoteImageInfo { Type = ImageType.Primary, Url = img });
@@ -402,18 +391,14 @@ namespace PhoenixAdult.Sites
             {
                 var confirmURL = ageLink.StartsWith("http", StringComparison.OrdinalIgnoreCase)
                     ? ageLink
-                    : new Uri(new Uri(Helper.GetSearchBaseURL(siteNum)), ageLink).ToString();
+                    : new Uri(new Uri(Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))), ageLink).ToString();
 
                 Logger.Info($"[SOD] Age gate detected, confirming: {confirmURL}");
-                try
-                {
-                    var headers = new Dictionary<string, string> { { "Referer", url } };
-                    await HTTP.Request(confirmURL, cancellationToken, headers, null).ConfigureAwait(false);
-                }
-                catch (Exception e)
-                {
-                    Logger.Error($"[SOD] Age gate confirm failed: {e.Message}");
-                }
+                var headers = new Dictionary<string, string> { { "Referer", url } };
+                await CallGuard.RunAsync(
+                    "[SOD] Age gate confirm",
+                    () => HTTP.Request(confirmURL, cancellationToken, headers, null),
+                    cancellationToken).ConfigureAwait(false);
 
                 page = await Fetcher.Html(url, cancellationToken, null, DefaultCookies).ConfigureAwait(false);
             }

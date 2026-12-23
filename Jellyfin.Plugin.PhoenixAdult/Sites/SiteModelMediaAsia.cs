@@ -11,10 +11,6 @@ using Newtonsoft.Json.Linq;
 using PhoenixAdult.Helpers;
 using PhoenixAdult.Helpers.Utils;
 
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
-
 namespace PhoenixAdult.Sites
 {
     /// <summary>
@@ -22,7 +18,7 @@ namespace PhoenixAdult.Sites
     /// The upstream provider was removed and the API domain is unreachable,
     /// so this returns an empty result instead of throwing until the domain is back.
     /// </summary>
-    public class SiteModelMediaAsia : IProviderBase
+    internal class SiteModelMediaAsia : IProviderBase
     {
         /// <summary>API base URL.</summary>
         public const string ApiBase = "https://model-api.bvncmsldo.com/api/v2";
@@ -64,11 +60,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             if (sceneID == null || sceneID.Length == 0)
             {
@@ -116,7 +108,7 @@ namespace PhoenixAdult.Sites
                 var name = (string)model["name_cn"] ?? (string)model["name"];
                 if (!string.IsNullOrEmpty(name))
                 {
-                    ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = name, Type = PersonKind.Actor });
+                    ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = name, Type = PlatformAdapter.Actor });
                 }
             }
 

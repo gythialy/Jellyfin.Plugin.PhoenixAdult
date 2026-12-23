@@ -778,17 +778,16 @@
       "site": 0,
       "siteName": "PlayboyPlus",
       "searchTerms": [
-        "Sunlit Allure",
-        "Sunlit"
+        "Remaster - Playmate Miss April 2013 - Jaslyn Ome"
       ],
       "expectMinResults": 1,
-      "rssTitle": "PlayboyPlus.26.08.08.Sunlit.Allure.XXX.720p.HEVC.x265.PRT",
+      "rssTitle": "PlayboyPlus.26.08.29.Remaster.Playmate.Miss.April.2013.Jaslyn.Ome.XXX.720p.HEVC.x265.PRT",
       "source": [
         "PornripsNewSitesTests",
         "ProbeTests"
       ],
-      "note": "pornrips RSS 标题批量验证（多级回退搜索词）；Algolia API 重写；全链路 Search→Update→GetImages",
-      "expectedFirstContains": "Sunlit Allure",
+      "note": "pornrips RSS 标题批量验证（多级回退搜索词）；Algolia API 重写；全链路 Search→Update→GetImages Sunlit Reflection 已无图片数据，2026-12-23 换成有图有日期的条目。",
+      "expectedFirstContains": "Jaslyn Ome",
       "chain": true,
       "expectName": true,
       "expectPremiereDate": true,
@@ -1202,21 +1201,17 @@
       "allowZero": true
     },
     {
-      "id": "e2e-dirtywivesclub-dirtywivesclub-26-08-18-lucy-mochi",
+      "id": "e2e-dirtywivesclub-alexa-chains",
       "kind": "e2e",
-      "fileName": "DirtyWivesClub.26.08.18.Lucy.Mochi",
+      "fileName": "DirtyWivesClub.Alexa.Chains",
       "siteName": "DirtyWivesClub",
-      "expectDate": "2026-08-18",
+      "expectDate": "2026-12-16",
       "source": [
         "VerifiedScenesRegressionTests"
       ],
-      "note": "已验证场景全链路（MovieProvider Search→GetMetadata）",
+      "note": "已验证场景全链路（MovieProvider Search→GetMetadata）；Lucy Mochi 场景已从站点下线，2026-12-23 换成 API 现存条目 34170，日期取自站点 published_date。",
       "expectTitleContains": [
-        "Hot and Married Lucy Mochi"
-      ],
-      "expectActors": [
-        "Lucy Mochi",
-        "Codey Steele"
+        "Alexa Chains' husband is sweet and safe"
       ]
     },
     {

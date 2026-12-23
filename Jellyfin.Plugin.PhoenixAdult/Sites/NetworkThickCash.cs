@@ -16,7 +16,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class NetworkThickCash : IProviderBase
+    internal class NetworkThickCash : IProviderBase
     {
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
@@ -34,7 +34,7 @@ namespace PhoenixAdult.Sites
                 sceneTitle = string.Join(" ", searchTitle.Split(' ').Skip(1));
             }
 
-            string url = $"{Helper.GetSearchSearchURL(siteNum)}{modelId}.html";
+            string url = $"{Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum))}{modelId}.html";
             var httpResult = await HTTP.Request(url, HttpMethod.Get, cancellationToken);
             if (!httpResult.IsOK)
             {
@@ -51,13 +51,13 @@ namespace PhoenixAdult.Sites
                     string description = node.SelectSingleNode(".//p")?.InnerText.Trim();
                     string releaseDate = string.Empty;
                     var dateNode = node.SelectSingleNode(".//h4");
-                    if (dateNode != null && DateTime.TryParse(dateNode.InnerText.Split(':').Last().Trim(), out var parsedDate))
+                    if (dateNode != null && DateParser.TryParseInvariant(dateNode.InnerText.Split(':').Last().Trim(), out var parsedDate))
                     {
                         releaseDate = parsedDate.ToString("yyyy-MM-dd");
                     }
 
                     string poster = node.SelectSingleNode(".//@src")?.GetAttributeValue("src", string.Empty);
-                    string subSite = Helper.GetSearchSiteName(siteNum);
+                    string subSite = Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum));
 
                     string curId = Helper.Encode(titleNoFormatting);
                     string descriptionId = Helper.Encode(description);
@@ -77,11 +77,7 @@ namespace PhoenixAdult.Sites
 
         public Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             string[] providerIds = sceneID[0].Split('|');
             string sceneTitle = Helper.Decode(providerIds[0]);
@@ -93,10 +89,10 @@ namespace PhoenixAdult.Sites
             movie.Overview = sceneDescription;
             movie.AddStudio("Thick Cash");
 
-            string tagline = Helper.GetSearchSiteName(siteNum);
+            string tagline = Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum));
             movie.AddStudio(tagline);
 
-            string subSite = Helper.GetSearchSiteName(siteNum).ToLower();
+            string subSite = Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum)).ToLower();
             if (subSite == "family lust")
             {
                 movie.AddGenre("Family Roleplay");
@@ -117,7 +113,7 @@ namespace PhoenixAdult.Sites
                 movie.AddGenre("Handjob");
             }
 
-            if (DateTime.TryParse(sceneDate, out var parsedDate))
+            if (DateParser.TryParseInvariant(sceneDate, out var parsedDate))
             {
                 movie.PremiereDate = parsedDate;
                 movie.ProductionYear = parsedDate.Year;

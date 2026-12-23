@@ -5,9 +5,6 @@ using System.Globalization;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Providers;
@@ -19,7 +16,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class NetworkThePornDB : IProviderBase
+    internal class NetworkThePornDB : IProviderBase
     {
         private const int JavSiteIndex = 3;
 
@@ -62,6 +59,16 @@ namespace PhoenixAdult.Sites
                 return await SearchJav(searchTitle, cancellationToken).ConfigureAwait(false);
             }
 
+            // A JAV code goes to the code endpoint first: the free-text search can return another scene.
+            if (Helper.TryExtractJavId(searchTitle, out var javCode))
+            {
+                var byCode = await SearchJav(javCode, cancellationToken).ConfigureAwait(false);
+                if (byCode.Count > 0)
+                {
+                    return byCode;
+                }
+            }
+
             var query = searchTitle;
             if (searchDate.HasValue)
             {
@@ -90,7 +97,7 @@ namespace PhoenixAdult.Sites
                     IndexNumberEnd = idx,
                 };
 
-                if (DateTime.TryParseExact(sceneDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var sceneDateObj))
+                if (DateParser.TryParseExact(sceneDate, "yyyy-MM-dd") is DateTime sceneDateObj)
                 {
                     res.PremiereDate = sceneDateObj;
                 }
@@ -144,7 +151,7 @@ namespace PhoenixAdult.Sites
                     IndexNumberEnd = idx,
                 };
 
-                if (DateTime.TryParseExact((string)scene["date"], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var sceneDateObj))
+                if (DateParser.TryParseExact((string)scene["date"], "yyyy-MM-dd") is DateTime sceneDateObj)
                 {
                     res.PremiereDate = sceneDateObj;
                 }
@@ -171,11 +178,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             if (sceneID == null)
             {
@@ -291,7 +294,7 @@ namespace PhoenixAdult.Sites
             }
 
             var sceneDate = (string)sceneData["date"];
-            if (DateTime.TryParseExact(sceneDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var sceneDateObj))
+            if (DateParser.TryParseExact(sceneDate, "yyyy-MM-dd") is DateTime sceneDateObj)
             {
                 result.Item.PremiereDate = sceneDateObj;
             }
@@ -309,7 +312,7 @@ namespace PhoenixAdult.Sites
                     var directorName = (string)director["name"];
                     if (!string.IsNullOrEmpty(directorName))
                     {
-                        result.AddPerson(new PersonInfo { Name = directorName, Type = PersonKind.Director });
+                        result.AddPerson(new PersonInfo { Name = directorName, Type = PlatformAdapter.Director });
                     }
                 }
             }
@@ -334,7 +337,7 @@ namespace PhoenixAdult.Sites
                     {
                         Name = (string)actorLink["name"],
                         ImageUrl = (string)actorLink["image"],
-                        Type = PersonKind.Actor,
+                        Type = PlatformAdapter.Actor,
                     };
 
                     result.AddPerson(actor);

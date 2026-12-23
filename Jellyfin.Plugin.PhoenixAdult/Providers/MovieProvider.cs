@@ -33,7 +33,8 @@ namespace PhoenixAdult.Providers
 
         public MovieProvider()
         {
-            Database.LoadAll();
+            // Jellyfin constructs providers synchronously; the load runs once and later calls reuse it.
+            Database.EnsureLoadedAsync(CancellationToken.None).GetAwaiter().GetResult();
         }
 
         public string Name => Plugin.Instance.Name;
@@ -55,102 +56,55 @@ namespace PhoenixAdult.Providers
 
             Logger.Info($"searchInfo.Name: {searchInfo.Name}");
 
-            var title = string.Empty;
-            (int[] siteNum, string siteName) site = (null, null);
-            var explicitSite = false;
-
-#if __EMBY__
-#else
-            if (!string.IsNullOrEmpty(searchInfo.Path) && Plugin.Instance.Configuration.UseFilePath)
-            {
-                Logger.Info($"searchInfo.Path: {searchInfo.Path}");
-                var path = Path.Combine(Path.GetDirectoryName(searchInfo.Path), Path.GetFileNameWithoutExtension(searchInfo.Path));
-                foreach (var name in path.Split(Path.DirectorySeparatorChar).Reverse())
-                {
-                    title = $"{name} {title}";
-                    site = Helper.GetSiteFromTitle(name);
-                    if (site.siteNum != null)
-                    {
-                        explicitSite = true;
-                        break;
-                    }
-                }
-            }
+            // Emby has no path on MovieInfo.
+            var path = default(string);
+#if !__EMBY__
+            path = searchInfo.Path;
 #endif
 
-            if (site.siteNum == null)
+            // Emby exposes PremiereDate as DateTimeOffset?.
+            DateTime? premiereDate = null;
+            if (searchInfo.PremiereDate.HasValue)
             {
-                title = Helper.ReplaceAbbrieviation(searchInfo.Name);
-                site = Helper.GetSiteFromTitle(title);
-                explicitSite = site.siteNum != null;
-            }
-
-            if (site.siteNum == null)
-            {
-                string newTitle;
-                if (!string.IsNullOrEmpty(Plugin.Instance.Configuration.DefaultSiteName))
-                {
-                    newTitle = $"{Plugin.Instance.Configuration.DefaultSiteName} {searchInfo.Name}";
-                }
-                else
-                {
-                    newTitle = Helper.GetSiteNameFromTitle(searchInfo.Name);
-                }
-
-                if (!string.IsNullOrEmpty(newTitle) && !newTitle.Equals(searchInfo.Name, StringComparison.OrdinalIgnoreCase))
-                {
-                    Logger.Info($"newTitle: {newTitle}");
-
-                    title = Helper.ReplaceAbbrieviation(newTitle);
-                    site = Helper.GetSiteFromTitle(title);
-                }
-
-                if (site.siteNum == null)
-                {
-                    return result;
-                }
-            }
-
-            string searchTitle = Helper.GetClearTitle(title, site.siteName),
-                   searchDate = string.Empty;
-            DateTime? searchDateObj;
-            var titleAfterDate = Helper.GetDateFromTitle(searchTitle);
-
-            searchTitle = titleAfterDate.searchTitle;
-            searchDateObj = titleAfterDate.searchDateObj;
-            if (searchDateObj.HasValue)
-            {
-                searchDate = searchDateObj.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-            }
-            else
-            {
-                if (searchInfo.PremiereDate.HasValue)
-                {
 #if __EMBY__
-                    searchDateObj = searchInfo.PremiereDate.Value.DateTime;
+                premiereDate = searchInfo.PremiereDate.Value.DateTime;
 #else
-                    searchDateObj = searchInfo.PremiereDate.Value;
+                premiereDate = searchInfo.PremiereDate.Value;
 #endif
-                    searchDate = searchInfo.PremiereDate.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-                }
             }
 
+            var resolved = TitleResolver.Resolve(
+                searchInfo.Name,
+                path,
+                premiereDate,
+                Plugin.Instance.Configuration.UseFilePath,
+                Plugin.Instance.Configuration.DefaultSiteName);
+            var siteNum = resolved.SiteNum;
+            if (siteNum == null)
+            {
+                return result;
+            }
+
+            var searchTitle = resolved.SearchTitle;
             if (string.IsNullOrEmpty(searchTitle))
             {
                 return result;
             }
 
+            var searchDateObj = resolved.SearchDate;
+            var searchDate = TitleResolver.Format(searchDateObj);
+
             // Code lookup: query every source of the code family in parallel and merge, unless a site is pinned.
             var multiSearchConfig = Plugin.Instance.Configuration;
             var hasJavId = Helper.TryExtractJavId(searchInfo.Name, out var detectedId);
-            if (multiSearchConfig.MultiSourceSearch && hasJavId && (!explicitSite || IsIdLabelMatchingSite(detectedId, site.siteName)))
+            var explicitSite = resolved.ExplicitSite;
+            if (multiSearchConfig.MultiSourceSearch && hasJavId && (!explicitSite || IsIdLabelMatchingSite(detectedId, resolved.SiteName)))
             {
                 // The detected site name may be the brand inside the code; keep it as a candidate but query the others too.
                 var sources = SearchRouter.GetSources(detectedId).ToList();
-                if (explicitSite && site.siteNum != null
-                    && !sources.Any(o => o.Group == site.siteNum[0] && o.Site == site.siteNum[1]))
+                if (explicitSite && !sources.Any(o => o.Group == siteNum[0] && o.Site == siteNum[1]))
                 {
-                    sources.Insert(0, (site.siteNum[0], site.siteNum[1]));
+                    sources.Insert(0, (siteNum[0], siteNum[1]));
                 }
 
                 if (sources.Count > 0)
@@ -166,79 +120,70 @@ namespace PhoenixAdult.Providers
                 }
             }
 
-            Logger.Info($"site: {site.siteNum[0]}:{site.siteNum[1]} ({site.siteName})");
+            Logger.Info($"site: {siteNum[0]}:{siteNum[1]} ({resolved.SiteName})");
             Logger.Info($"searchTitle: {searchTitle}");
             Logger.Info($"searchDate: {searchDate}");
 
-            var provider = Helper.GetProviderBySiteID(site.siteNum[0]);
-            if (provider != null)
+            var provider = Helper.GetProviderBySiteID(siteNum[0]);
+            if (provider == null)
             {
-                Logger.Info($"provider: {provider}");
+                Logger.Error($"Failed to find provider for site {siteNum[0]}:{siteNum[1]}");
+                return result;
+            }
 
-                try
-                {
-                    result = await provider.Search(site.siteNum, searchTitle, searchDateObj, cancellationToken).ConfigureAwait(false);
-                }
-                catch (Exception e)
-                {
-                    Logger.Error($"Search error: \"{e}\"");
+            Logger.Info($"provider: {provider}");
 
-                    await Analytics.Send(
-                        new AnalyticsExeption
-                        {
-                            Request = searchInfo.Name,
-                            SiteNum = site.siteNum,
-                            SearchTitle = searchTitle,
-                            SearchDate = searchDateObj,
-                            ProviderName = provider.ToString(),
-                            Exception = e,
-                        }, cancellationToken).ConfigureAwait(false);
-                }
+            try
+            {
+                result = await provider.Search(SiteKey.FromLegacy(siteNum), searchTitle, searchDateObj, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception e)
+            {
+                Logger.Error($"Search error: \"{e}\"");
 
-                if (result.Any())
-                {
-                    foreach (var scene in result)
+                await Analytics.Send(
+                    new AnalyticsExeption
                     {
-                        scene.ProviderIds[this.Name] = $"{site.siteNum[0]}#{site.siteNum[1]}#" + scene.ProviderIds[this.Name];
-                        scene.Name = scene.Name.Trim();
-                        if (!scene.PremiereDate.HasValue && searchDateObj.HasValue)
-                        {
-                            scene.PremiereDate = searchDateObj;
-                        }
+                        Request = searchInfo.Name,
+                        SiteNum = siteNum,
+                        SearchTitle = searchTitle,
+                        SearchDate = searchDateObj,
+                        ProviderName = provider.ToString(),
+                        Exception = e,
+                    }, cancellationToken).ConfigureAwait(false);
+            }
 
-                        if (scene.PremiereDate.HasValue)
-                        {
-                            scene.ProductionYear = scene.PremiereDate.Value.Year;
-                        }
-                    }
-
-                    if (result.Any(scene => scene.IndexNumber.HasValue))
-                    {
-                        result = result.OrderByDescending(o => o.IndexNumber.HasValue).ThenByDescending(o => o.IndexNumber).ToList();
-                    }
-                    else if (!string.IsNullOrEmpty(searchDate) && result.All(o => o.PremiereDate.HasValue) && result.Any(o => o.PremiereDate.Value != searchDateObj))
-                    {
-                        result = result.OrderBy(o => Math.Abs((searchDateObj - o.PremiereDate).Value.TotalDays)).ToList();
-                    }
-                    else
-                    {
-                        result = result.OrderByDescending(o => 100 - LevenshteinDistance.Calculate(searchTitle, Helper.GetClearTitle(o.Name), StringComparison.OrdinalIgnoreCase)).ToList();
-                    }
-                }
-
-                if (fillThumbnails && result.Any())
+            // ThePornDB is the fallback whenever it is configured: a broken or unsupported site
+            // still gets matched by its code.
+            if (!result.Any()
+                && !string.IsNullOrEmpty(detectedId)
+                && multiSearchConfig.UseMetadataAPI
+                && !string.IsNullOrEmpty(multiSearchConfig.MetadataAPIToken))
+            {
+                // The site cannot be supported (or changed): ThePornDB still knows the code.
+                Logger.Info($"site search empty for '{detectedId}', falling back to ThePornDB");
+                var fallback = await this.SearchMultipleSourcesAsync(
+                    new[] { (48, 3) }, searchTitle, searchDateObj, searchInfo.Name, detectedId, fillThumbnails, timeoutSeconds: 30, cancellationToken).ConfigureAwait(false);
+                if (fallback.Any())
                 {
-                    await FillMissingThumbnails(site.siteNum, result, cancellationToken).ConfigureAwait(false);
-                }
-
-                if (fillThumbnails)
-                {
-                    AddSourcePrefix(result);
+                    result = fallback;
                 }
             }
-            else
+
+            if (result.Any())
             {
-                Logger.Error($"Failed to find provider for site {site.siteNum[0]}:{site.siteNum[1]}");
+                SearchResultMapper.Normalize(result, this.Name, siteNum, searchDateObj);
+                result = SearchResultMapper.Order(result, searchTitle, searchDateObj);
+            }
+
+            if (fillThumbnails && result.Any())
+            {
+                await FillMissingThumbnails(siteNum, result, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (fillThumbnails)
+            {
+                AddSourcePrefix(result);
             }
 
             return result;
@@ -312,7 +257,7 @@ namespace PhoenixAdult.Providers
                 MetadataResult<BaseItem> res = null;
                 try
                 {
-                    res = await provider.Update(siteNum, curID.Skip(2).ToArray(), cancellationToken).ConfigureAwait(false);
+                    res = await provider.Update(SiteKey.FromLegacy(siteNum), curID.Skip(2).ToArray(), cancellationToken).ConfigureAwait(false);
                 }
                 catch (Exception e)
                 {
@@ -532,7 +477,7 @@ namespace PhoenixAdult.Providers
                 using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                 cts.CancelAfter(ThumbnailFillTimeout);
 
-                var images = await provider.GetImages(siteNum, sceneId, item, cts.Token).ConfigureAwait(false);
+                var images = await provider.GetImages(SiteKey.FromLegacy(siteNum), sceneId, item, cts.Token).ConfigureAwait(false);
                 var image = images?.FirstOrDefault(o => o.Type == ImageType.Primary) ?? images?.FirstOrDefault();
                 if (image == null || string.IsNullOrEmpty(image.Url))
                 {
@@ -604,7 +549,7 @@ namespace PhoenixAdult.Providers
                 try
                 {
                     Logger.Info($"multi-search {source.Group}:{source.Site} -> {detectedId}");
-                    var results = await provider.Search(siteNum, detectedId, searchDate, cts.Token).ConfigureAwait(false)
+                    var results = await provider.Search(SiteKey.FromLegacy(siteNum), detectedId, searchDate, cts.Token).ConfigureAwait(false)
                         ?? new List<RemoteSearchResult>();
 
                     foreach (var scene in results)

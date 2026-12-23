@@ -18,11 +18,11 @@ namespace PhoenixAdult.Sites
     /// Babepedia actress source: names and aliases, summary, birthday, birthplace, nationality, portrait.
     /// Cloudflare protected, so use Fetcher.
     /// </summary>
-    public class ActorBabepedia : IProviderBase
+    internal class ActorBabepedia : IProviderBase
     {
         private static readonly Regex BornRegex = new Regex(
             @"(\d{1,2})(?:st|nd|rd|th)?\s+of\s+(\w+)\s+(\d{4})",
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string actorName, DateTime? actorDate, CancellationToken cancellationToken)
         {
@@ -32,7 +32,7 @@ namespace PhoenixAdult.Sites
                 return result;
             }
 
-            var url = Helper.GetSearchSearchURL(siteNum) + Uri.EscapeDataString(actorName);
+            var url = Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum)) + Uri.EscapeDataString(actorName);
             var actorData = await Fetcher.Html(url, cancellationToken).ConfigureAwait(false);
 
             foreach (var node in actorData.SelectNodesSafe("//div[contains(@class, 'results')]//div[contains(@class, 'thumbshot')]/a"))
@@ -53,12 +53,12 @@ namespace PhoenixAdult.Sites
                 var img = node.SelectSingleText(".//img/@src");
                 if (!string.IsNullOrEmpty(img) && !img.StartsWith("http", StringComparison.OrdinalIgnoreCase))
                 {
-                    img = Helper.GetSearchBaseURL(siteNum) + img;
+                    img = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + img;
                 }
 
                 result.Add(new RemoteSearchResult
                 {
-                    ProviderIds = { { Plugin.Instance.Name, Helper.Encode(new Uri(new Uri(Helper.GetSearchBaseURL(siteNum)), href).AbsolutePath) } },
+                    ProviderIds = { { Plugin.Instance.Name, Helper.Encode(new Uri(new Uri(Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))), href).AbsolutePath) } },
                     Name = name,
                     ImageUrl = img,
                 });
@@ -84,10 +84,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Person(),
-            };
+            var result = SceneResult.EmptyPerson();
 
             if (sceneID == null || sceneID.Length == 0)
             {
@@ -97,7 +94,7 @@ namespace PhoenixAdult.Sites
             var actorURL = Helper.Decode(sceneID[0]);
             if (!actorURL.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
-                actorURL = Helper.GetSearchBaseURL(siteNum) + actorURL;
+                actorURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + actorURL;
             }
 
             var actorData = await Fetcher.Html(actorURL, cancellationToken).ConfigureAwait(false);
@@ -128,7 +125,7 @@ namespace PhoenixAdult.Sites
             if (bornMatch.Success)
             {
                 var dateText = $"{bornMatch.Groups[1].Value} {bornMatch.Groups[2].Value} {bornMatch.Groups[3].Value}";
-                if (DateTime.TryParseExact(dateText, "d MMMM yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var birthday))
+                if (DateParser.TryParseExact(dateText, "d MMMM yyyy") is DateTime birthday)
                 {
                     result.Item.PremiereDate = birthday;
                 }
@@ -163,7 +160,7 @@ namespace PhoenixAdult.Sites
             var actorURL = Helper.Decode(sceneID[0]);
             if (!actorURL.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
-                actorURL = Helper.GetSearchBaseURL(siteNum) + actorURL;
+                actorURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + actorURL;
             }
 
             var actorData = await Fetcher.Html(actorURL, cancellationToken).ConfigureAwait(false);
@@ -173,7 +170,7 @@ namespace PhoenixAdult.Sites
             {
                 if (!img.StartsWith("http", StringComparison.OrdinalIgnoreCase))
                 {
-                    img = Helper.GetSearchBaseURL(siteNum) + img;
+                    img = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + img;
                 }
 
                 result.Add(new RemoteImageInfo

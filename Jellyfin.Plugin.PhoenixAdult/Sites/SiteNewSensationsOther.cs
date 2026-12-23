@@ -5,9 +5,6 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using HtmlAgilityPack;
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Providers;
@@ -19,12 +16,12 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class SiteNewSensationsOther : IProviderBase
+    internal class SiteNewSensationsOther : IProviderBase
     {
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
             var result = new List<RemoteSearchResult>();
-            var searchURL = Helper.GetSearchSearchURL(siteNum) + searchTitle.Replace(" ", "+").ToLower();
+            var searchURL = Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum)) + searchTitle.Replace(" ", "+").ToLower();
             var http = await HTTP.Request(searchURL, cancellationToken);
             if (http.IsOK)
             {
@@ -38,7 +35,7 @@ namespace PhoenixAdult.Sites
 
                     var date = searchResult.SelectSingleNode(".//div[@class='date_small']").InnerText.Split(':').Last().Trim();
                     var releaseDate = string.Empty;
-                    if (DateTime.TryParseExact(date, "MM/dd/yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsedDate))
+                    if (DateParser.TryParseExact(date, "MM/dd/yyyy") is DateTime parsedDate)
                     {
                         releaseDate = parsedDate.ToString("yyyy-MM-dd");
                     }
@@ -46,7 +43,7 @@ namespace PhoenixAdult.Sites
                     result.Add(new RemoteSearchResult
                     {
                         ProviderIds = { { Plugin.Instance.Name, curID } },
-                        Name = $"{titleNoFormatting} [{Helper.GetSearchSiteName(siteNum)}] {releaseDate}",
+                        Name = $"{titleNoFormatting} [{Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum))}] {releaseDate}",
                         SearchProviderName = Plugin.Instance.Name,
                     });
                 }
@@ -57,11 +54,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
             var movie = (Movie)result.Item;
             var sceneURL = Helper.Decode(sceneID[0]);
             var http = await HTTP.Request(sceneURL, cancellationToken);
@@ -76,9 +69,9 @@ namespace PhoenixAdult.Sites
             movie.Name = doc.DocumentNode.SelectSingleNode("//div[@class='update_title']").InnerText.Trim();
             movie.Overview = doc.DocumentNode.SelectSingleNode("//span[@class='update_description']").InnerText.Trim();
             movie.AddStudio("New Sensations");
-            movie.AddCollection(Helper.GetSearchSiteName(siteNum));
+            movie.AddCollection(Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum)));
 
-            if (DateTime.TryParseExact(sceneID[0].Split('|')[1], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsedDate))
+            if (DateParser.TryParseExact(sceneID[0].Split('|')[1], "yyyy-MM-dd") is DateTime parsedDate)
             {
                 movie.PremiereDate = parsedDate;
                 movie.ProductionYear = parsedDate.Year;
@@ -100,7 +93,7 @@ namespace PhoenixAdult.Sites
                     var actorDoc = new HtmlDocument();
                     actorDoc.LoadHtml(actorHttp.Content);
                     var actorPhotoURL = actorDoc.DocumentNode.SelectSingleNode("//div[@class='cell_top cell_thumb']/img").GetAttributeValue("src0_1x", string.Empty);
-                    result.AddPerson(new PersonInfo { Name = actorName, Type = PersonKind.Actor, ImageUrl = actorPhotoURL });
+                    result.AddPerson(new PersonInfo { Name = actorName, Type = PlatformAdapter.Actor, ImageUrl = actorPhotoURL });
                 }
             }
 

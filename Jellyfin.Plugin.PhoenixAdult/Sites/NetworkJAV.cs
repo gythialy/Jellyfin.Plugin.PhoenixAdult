@@ -9,13 +9,9 @@ using MediaBrowser.Controller.Providers;
 using MediaBrowser.Model.Providers;
 using PhoenixAdult.Providers;
 
-#if __EMBY__
-using MediaBrowser.Model.Configuration;
-#endif
-
 namespace PhoenixAdult.Sites
 {
-    public class NetworkJAV : IProviderBase
+    internal class NetworkJAV : IProviderBase
     {
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
@@ -49,11 +45,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             if (sceneID == null)
             {
@@ -83,11 +75,7 @@ namespace PhoenixAdult.Sites
             var info = new Movie();
             info.ProviderIds[Plugin.Instance.Name] = string.Join("#", sceneID);
 
-#if __EMBY__
-            result = (await provider.GetImages(info, new LibraryOptions(), cancellationToken).ConfigureAwait(false)).ToList();
-#else
-            result = (await provider.GetImages(info, cancellationToken).ConfigureAwait(false)).ToList();
-#endif
+            result = (await provider.GetImagesCore(info, cancellationToken).ConfigureAwait(false)).ToList();
 
             return result;
         }

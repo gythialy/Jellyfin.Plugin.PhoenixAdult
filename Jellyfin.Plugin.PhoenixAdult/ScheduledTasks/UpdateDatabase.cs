@@ -67,7 +67,8 @@ namespace PhoenixAdult.ScheduledTasks
                 }
             }
 
-            Database.LoadAll();
+            Database.Invalidate();
+            await Database.EnsureLoadedAsync(cancellationToken).ConfigureAwait(false);
 
             Plugin.Instance.Configuration.DatabaseHash = JsonConvert.SerializeObject(db);
             Plugin.Instance.SaveConfiguration();

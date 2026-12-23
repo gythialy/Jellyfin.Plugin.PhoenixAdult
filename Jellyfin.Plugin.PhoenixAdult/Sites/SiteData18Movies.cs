@@ -7,9 +7,6 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using HtmlAgilityPack;
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Providers;
@@ -21,7 +18,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class SiteData18Movies : IProviderBase
+    internal class SiteData18Movies : IProviderBase
     {
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
@@ -32,12 +29,12 @@ namespace PhoenixAdult.Sites
             if (int.TryParse(sceneId, out var id) && id > 100)
             {
                 searchTitle = searchTitle.Replace(sceneId, string.Empty).Trim();
-                var movieUrl = $"{Helper.GetSearchBaseURL(siteNum)}/movies/{sceneId}";
+                var movieUrl = $"{Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))}/movies/{sceneId}";
                 searchResults.Add(movieUrl);
             }
 
             var encodedTitle = searchTitle.Replace("'", string.Empty).Replace(",", string.Empty).Replace("& ", string.Empty).Replace("#", string.Empty);
-            var searchUrl = $"{Helper.GetSearchSearchURL(siteNum)}{encodedTitle}&key2={encodedTitle}";
+            var searchUrl = $"{Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum))}{encodedTitle}&key2={encodedTitle}";
             var searchHttp = await HTTP.Request(searchUrl, HttpMethod.Get, cancellationToken, new Dictionary<string, string> { { "Referer", "https://www.data18.com" } }, new Dictionary<string, string> { { "data_user_captcha", "1" } });
             if (searchHttp.IsOK)
             {
@@ -108,7 +105,7 @@ namespace PhoenixAdult.Sites
 
                     if (numSearchPages > 1 && i + 1 < numSearchPages)
                     {
-                        searchUrl = $"{Helper.GetSearchSearchURL(siteNum)}{encodedTitle}&key2={encodedTitle}&next=1&page={i + 1}";
+                        searchUrl = $"{Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum))}{encodedTitle}&key2={encodedTitle}&next=1&page={i + 1}";
                         searchHttp = await HTTP.Request(searchUrl, HttpMethod.Get, cancellationToken, new Dictionary<string, string> { { "Referer", "https://www.data18.com" } }, new Dictionary<string, string> { { "data_user_captcha", "1" } });
                         if (searchHttp.IsOK)
                         {
@@ -138,7 +135,7 @@ namespace PhoenixAdult.Sites
                     var titleNoFormatting = Helper.ParseTitle(detailDoc.DocumentNode.SelectSingleNode("//h1").InnerText, siteNum);
                     var curId = Helper.Encode(movieUrl);
                     var dateNode = detailDoc.DocumentNode.SelectSingleNode("//@datetime");
-                    var releaseDate = dateNode != null && DateTime.TryParse(dateNode.GetAttributeValue("datetime", string.Empty).Trim(), out var parsedDate)
+                    var releaseDate = dateNode != null && DateParser.TryParseInvariant(dateNode.GetAttributeValue("datetime", string.Empty).Trim(), out var parsedDate)
                         ? parsedDate.ToString("yyyy-MM-dd")
                         : searchDate?.ToString("yyyy-MM-dd") ?? string.Empty;
                     var displayDate = dateNode != null ? releaseDate : string.Empty;
@@ -174,7 +171,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem> { Item = new Movie(), People = new List<PersonInfo>() };
+            var result = SceneResult.EmptyMetadata();
             var providerIds = sceneID[0].Split('|');
             if (providerIds.Length > 1)
             {
@@ -184,7 +181,7 @@ namespace PhoenixAdult.Sites
 
             var sceneURL = Helper.Decode(providerIds[0]);
             var sceneDate = providerIds.Length > 1 ? providerIds[1] : null;
-            var detailsPageElements = await HTML.ElementFromURL(sceneURL, cancellationToken, new Dictionary<string, string> { { "Referer", "https://www.data18.com" } }, new Dictionary<string, string> { { "data_user_captcha", "1" } });
+            var detailsPageElements = await Fetcher.Html(sceneURL, cancellationToken, new Dictionary<string, string> { { "Referer", "https://www.data18.com" } }, new Dictionary<string, string> { { "data_user_captcha", "1" } });
             if (detailsPageElements == null)
             {
                 return result;
@@ -215,12 +212,12 @@ namespace PhoenixAdult.Sites
             }
 
             var dateNode = detailsPageElements.SelectSingleNode("//@datetime");
-            if (dateNode != null && DateTime.TryParse(dateNode.GetAttributeValue("datetime", string.Empty).Trim(), out var parsedDate))
+            if (dateNode != null && DateParser.TryParseInvariant(dateNode.GetAttributeValue("datetime", string.Empty).Trim(), out var parsedDate))
             {
                 movie.PremiereDate = parsedDate;
                 movie.ProductionYear = parsedDate.Year;
             }
-            else if (!string.IsNullOrEmpty(sceneDate) && DateTime.TryParse(sceneDate, out parsedDate))
+            else if (!string.IsNullOrEmpty(sceneDate) && DateParser.TryParseInvariant(sceneDate, out parsedDate))
             {
                 movie.PremiereDate = parsedDate;
                 movie.ProductionYear = parsedDate.Year;
@@ -242,7 +239,7 @@ namespace PhoenixAdult.Sites
                 {
                     var actorName = actor.GetAttributeValue("alt", string.Empty).Trim();
                     var actorPhotoUrl = actor.GetAttributeValue("data-src", string.Empty);
-                    ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actorName, ImageUrl = actorPhotoUrl, Type = PersonKind.Actor });
+                    ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actorName, ImageUrl = actorPhotoUrl, Type = PlatformAdapter.Actor });
                 }
             }
 
@@ -252,7 +249,7 @@ namespace PhoenixAdult.Sites
                 var directorName = directorNode.InnerText.Split(':').Last().Split('-')[0].Trim();
                 if (!directorName.Equals("Unknown", StringComparison.OrdinalIgnoreCase))
                 {
-                    ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = directorName, Type = PersonKind.Director });
+                    ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = directorName, Type = PlatformAdapter.Director });
                 }
             }
 
@@ -265,7 +262,7 @@ namespace PhoenixAdult.Sites
             string[] providerIds = sceneID[0].Split('|');
             string sceneURL = Helper.Decode(providerIds[0]);
 
-            var detailsPageElements = await HTML.ElementFromURL(sceneURL, cancellationToken, new Dictionary<string, string> { { "Referer", "https://www.data18.com" } }, new Dictionary<string, string> { { "data_user_captcha", "1" } });
+            var detailsPageElements = await Fetcher.Html(sceneURL, cancellationToken, new Dictionary<string, string> { { "Referer", "https://www.data18.com" } }, new Dictionary<string, string> { { "data_user_captcha", "1" } });
             if (detailsPageElements == null)
             {
                 return result;
@@ -287,7 +284,7 @@ namespace PhoenixAdult.Sites
                 foreach (var gallery in galleries)
                 {
                     string galleryId = gallery.GetAttributeValue("id", string.Empty).Replace("gallery", string.Empty);
-                    string photoViewerUrl = $"{Helper.GetSearchBaseURL(siteNum)}/sys/media_photos.php?movie={movieId.Substring(1)}&pic={galleryId}";
+                    string photoViewerUrl = $"{Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))}/sys/media_photos.php?movie={movieId.Substring(1)}&pic={galleryId}";
                     var req = await HTTP.Request(photoViewerUrl, cancellationToken);
                     var photoPageElements = HTML.ElementFromString(req.Content);
                     var photoNodes = photoPageElements.SelectNodes("//a[@id='enlargecover']//@data-featherlight | //img[@id='backcoverzone']//@src | //img[@id='imgposter']//@src | //img[contains(@src, 'th8')]/@src | //img[contains(@data-original, 'th8')]/@data-original");

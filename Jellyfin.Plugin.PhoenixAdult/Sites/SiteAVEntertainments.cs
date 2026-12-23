@@ -15,10 +15,6 @@ using PhoenixAdult.Extensions;
 using PhoenixAdult.Helpers;
 using PhoenixAdult.Helpers.Utils;
 
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
-
 namespace PhoenixAdult.Sites
 {
     /// <summary>
@@ -28,21 +24,21 @@ namespace PhoenixAdult.Sites
     /// The site search redirects to a reCAPTCHA gate,
     /// so search only works when it is not intercepted.
     /// </summary>
-    public class SiteAVEntertainments : IProviderBase
+    internal class SiteAVEntertainments : IProviderBase
     {
         private const string SiteName = "AVEntertainments";
 
         private static readonly Regex ProIdRegex = new Regex(
             @"(?:pro=|product_id=|AVE[-_\s]?)?(?<id>[0-9]{4,8})",
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
         private static readonly Regex RuntimeMinutesRegex = new Regex(
             @"(?<min>[0-9]+)\s*Min",
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
         private static readonly Regex HrefProRegex = new Regex(
             @"[?&](?:pro|product_id)=(?<id>[0-9]+)",
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
@@ -74,7 +70,7 @@ namespace PhoenixAdult.Sites
                     return result;
                 }
 
-                var searchUrl = $"{Helper.GetSearchSearchURL(siteNum)}?lang=2&cat=29&culture=ja-JP&keyword={Uri.EscapeDataString(searchTitle.Trim())}&searchby=keyword";
+                var searchUrl = $"{Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum))}?lang=2&cat=29&culture=ja-JP&keyword={Uri.EscapeDataString(searchTitle.Trim())}&searchby=keyword";
                 var searchPage = await LoadPage(searchUrl, cancellationToken).ConfigureAwait(false);
                 if (searchPage == null || searchPage.Value.Blocked)
                 {
@@ -116,7 +112,7 @@ namespace PhoenixAdult.Sites
                     });
                 }
             }
-            catch (Exception e)
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
                 Logger.Error($"AVE search error: \"{searchTitle}\" ({e.Message})");
             }
@@ -126,11 +122,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             if (siteNum == null || sceneID == null || sceneID.Length == 0)
             {
@@ -193,7 +185,7 @@ namespace PhoenixAdult.Sites
             {
                 foreach (var actress in SplitValues(actresses))
                 {
-                    people.Add(new PersonInfo { Name = actress, Type = PersonKind.Actor });
+                    people.Add(new PersonInfo { Name = actress, Type = PlatformAdapter.Actor });
                 }
             }
 
@@ -287,7 +279,7 @@ namespace PhoenixAdult.Sites
         }
 
         private static string BuildDetailUrl(int[] siteNum, string proId)
-            => $"{Helper.GetSearchBaseURL(siteNum)}/dvd/detail?pro={proId}&lang=2&culture=ja-JP&cat=29";
+            => $"{Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))}/dvd/detail?pro={proId}&lang=2&culture=ja-JP&cat=29";
 
         private static string ResolveUrl(int[] siteNum, string sceneId)
         {
@@ -308,7 +300,7 @@ namespace PhoenixAdult.Sites
                 return BuildDetailUrl(siteNum, proId.Groups["id"].Value);
             }
 
-            return value.StartsWith("/", StringComparison.Ordinal) ? Helper.GetSearchBaseURL(siteNum) + value : string.Empty;
+            return value.StartsWith("/", StringComparison.Ordinal) ? Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + value : string.Empty;
         }
 
         private static async Task<HtmlNode> LoadDocument(string url, CancellationToken cancellationToken)
@@ -355,7 +347,7 @@ namespace PhoenixAdult.Sites
 
                 return (content, false);
             }
-            catch (Exception e)
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
                 Logger.Error($"AVE load error: \"{url}\" ({e.Message})");
                 return null;

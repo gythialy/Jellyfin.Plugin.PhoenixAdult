@@ -12,6 +12,7 @@ using MediaBrowser.Model.Providers;
 using PhoenixAdult.Configuration;
 using PhoenixAdult.Helpers;
 using PhoenixAdult.Helpers.Utils;
+using PhoenixAdult.Sites;
 
 #if __EMBY__
 using MediaBrowser.Common.Net;
@@ -85,7 +86,7 @@ namespace PhoenixAdult.Providers
                 List<RemoteSearchResult> providerResults;
                 try
                 {
-                    providerResults = await provider.Search(siteNum, actorName, searchDateObj, cancellationToken).ConfigureAwait(false);
+                    providerResults = await provider.Search(SiteKey.FromLegacy(siteNum), actorName, searchDateObj, cancellationToken).ConfigureAwait(false);
                 }
                 catch (Exception e)
                 {
@@ -175,7 +176,7 @@ namespace PhoenixAdult.Providers
                 MetadataResult<BaseItem> res = null;
                 try
                 {
-                    res = await provider.Update(siteNum, curID.Skip(2).ToArray(), cancellationToken).ConfigureAwait(false);
+                    res = await provider.Update(SiteKey.FromLegacy(siteNum), curID.Skip(2).ToArray(), cancellationToken).ConfigureAwait(false);
                 }
                 catch (Exception e)
                 {

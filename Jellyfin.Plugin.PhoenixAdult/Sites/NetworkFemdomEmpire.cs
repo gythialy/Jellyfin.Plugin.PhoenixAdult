@@ -13,7 +13,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class NetworkFemdomEmpire : IProviderBase
+    internal class NetworkFemdomEmpire : IProviderBase
     {
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
@@ -23,8 +23,8 @@ namespace PhoenixAdult.Sites
                 return result;
             }
 
-            var url = Helper.GetSearchSearchURL(siteNum) + searchTitle;
-            var data = await HTML.ElementFromURL(url, cancellationToken).ConfigureAwait(false);
+            var url = Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum)) + searchTitle;
+            var data = await Fetcher.Html(url, cancellationToken).ConfigureAwait(false);
 
             var searchResults = data.SelectNodesSafe("//div[contains(@class, 'item') and contains(@class, 'hover')]");
             foreach (var searchResult in searchResults)
@@ -58,13 +58,13 @@ namespace PhoenixAdult.Sites
                 {
                     if (!scenePoster.StartsWith("http", StringComparison.OrdinalIgnoreCase))
                     {
-                        scenePoster = Helper.GetSearchBaseURL(siteNum) + scenePoster;
+                        scenePoster = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + scenePoster;
                     }
 
                     res.ImageUrl = scenePoster;
                 }
 
-                if (DateTime.TryParseExact(sceneDate, "MMMM d, yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var sceneDateObj))
+                if (DateParser.TryParseExact(sceneDate, "MMMM d, yyyy") is DateTime sceneDateObj)
                 {
                     res.PremiereDate = sceneDateObj;
                 }
@@ -77,11 +77,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             if (sceneID == null)
             {
@@ -91,10 +87,10 @@ namespace PhoenixAdult.Sites
             var sceneURL = Helper.Decode(sceneID[0]);
             if (!sceneURL.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
-                sceneURL = Helper.GetSearchBaseURL(siteNum) + sceneURL;
+                sceneURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneURL;
             }
 
-            var sceneData = await HTML.ElementFromURL(sceneURL, cancellationToken).ConfigureAwait(false);
+            var sceneData = await Fetcher.Html(sceneURL, cancellationToken).ConfigureAwait(false);
 
             result.Item.ExternalId = sceneURL;
 
@@ -105,7 +101,7 @@ namespace PhoenixAdult.Sites
             if (!string.IsNullOrEmpty(dateNode))
             {
                 var date = dateNode.Replace("Date Added:", string.Empty, StringComparison.OrdinalIgnoreCase).Trim();
-                if (DateTime.TryParseExact(date, "MMMM d, yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var sceneDateObj))
+                if (DateParser.TryParseExact(date, "MMMM d, yyyy") is DateTime sceneDateObj)
                 {
                     result.Item.PremiereDate = sceneDateObj;
                 }
@@ -155,17 +151,17 @@ namespace PhoenixAdult.Sites
             var sceneURL = Helper.Decode(sceneID[0]);
             if (!sceneURL.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
-                sceneURL = Helper.GetSearchBaseURL(siteNum) + sceneURL;
+                sceneURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneURL;
             }
 
-            var sceneData = await HTML.ElementFromURL(sceneURL, cancellationToken).ConfigureAwait(false);
+            var sceneData = await Fetcher.Html(sceneURL, cancellationToken).ConfigureAwait(false);
 
             var image = sceneData.SelectSingleText("//a[@class='fake_trailer']//img/@src0_1x");
             if (!string.IsNullOrEmpty(image))
             {
                 if (!image.StartsWith("http", StringComparison.OrdinalIgnoreCase))
                 {
-                    image = Helper.GetSearchBaseURL(siteNum) + image;
+                    image = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + image;
                 }
 
                 result.Add(new RemoteImageInfo

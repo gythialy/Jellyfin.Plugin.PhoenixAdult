@@ -5,9 +5,6 @@ using System.Net.Http;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Providers;
@@ -20,7 +17,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class NetworkModelCentro : IProviderBase
+    internal class NetworkModelCentro : IProviderBase
     {
         private const string Query = "content.load?_method=content.load&tz=1&limit=512&transitParameters[v1]=OhUOlmasXD&transitParameters[v2]=OhUOlmasXD&transitParameters[preset]=videos";
 
@@ -61,7 +58,7 @@ namespace PhoenixAdult.Sites
                     string titleNoFormatting = Helper.ParseTitle(searchResult["title"].ToString(), siteNum);
                     int curId = (int)searchResult["id"];
                     string releaseDate = string.Empty;
-                    if (DateTime.TryParse(searchResult["sites"]["collection"][curId.ToString()]["publishDate"].ToString(), out var parsedDate))
+                    if (DateParser.TryParseInvariant(searchResult["sites"]["collection"][curId.ToString()]["publishDate"].ToString(), out var parsedDate))
                     {
                         releaseDate = parsedDate.ToString("yyyy-MM-dd");
                     }
@@ -83,11 +80,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             string[] providerIds = sceneID[0].Split('|');
             string sceneId = providerIds[0];
@@ -111,7 +104,7 @@ namespace PhoenixAdult.Sites
             movie.Overview = detailsPageElements["description"].ToString();
             movie.AddStudio(Helper.GetSearchSiteName(siteNum));
 
-            if (DateTime.TryParse(detailsPageElements["sites"]["collection"][sceneId]["publishDate"].ToString(), out var parsedDate))
+            if (DateParser.TryParseInvariant(detailsPageElements["sites"]["collection"][sceneId]["publishDate"].ToString(), out var parsedDate))
             {
                 movie.PremiereDate = parsedDate;
                 movie.ProductionYear = parsedDate.Year;
@@ -136,13 +129,13 @@ namespace PhoenixAdult.Sites
             {
                 foreach (var actor in actorCollection)
                 {
-                    ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actor.Value["stageName"].ToString(), Type = PersonKind.Actor });
+                    ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actor.Value["stageName"].ToString(), Type = PlatformAdapter.Actor });
                 }
             }
 
             if (ActorDb.ContainsKey(siteNum[0]))
             {
-                ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = ActorDb[siteNum[0]], Type = PersonKind.Actor });
+                ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = ActorDb[siteNum[0]], Type = PlatformAdapter.Actor });
             }
 
             return result;

@@ -18,7 +18,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class Network1service : IProviderBase
+    internal class Network1service : IProviderBase
     {
         public static Task<string> GetToken(int[] siteNum, CancellationToken cancellationToken)
             => GetToken(siteNum, false, cancellationToken);
@@ -38,7 +38,7 @@ namespace PhoenixAdult.Sites
                 db = JObject.Parse(Plugin.Instance.Configuration.TokenStorage);
             }
 
-            var keyName = new Uri(Helper.GetSearchBaseURL(siteNum)).Host;
+            var keyName = new Uri(Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))).Host;
             if (!forceRefresh && db.ContainsKey(keyName))
             {
                 var token = (string)db[keyName];
@@ -80,7 +80,7 @@ namespace PhoenixAdult.Sites
             try
             {
                 var db = JObject.Parse(Plugin.Instance.Configuration.TokenStorage);
-                var keyName = new Uri(Helper.GetSearchBaseURL(siteNum)).Host;
+                var keyName = new Uri(Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))).Host;
                 if (db.ContainsKey(keyName))
                 {
                     db.Remove(keyName);
@@ -149,7 +149,7 @@ namespace PhoenixAdult.Sites
                     url = $"/v2/releases?type={sceneType}&id={searchSceneID}";
                 }
 
-                var searchResults = await GetDataFromAPI(Helper.GetSearchSearchURL(siteNum) + url, instanceToken, cancellationToken).ConfigureAwait(false);
+                var searchResults = await GetDataFromAPI(Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum)) + url, instanceToken, cancellationToken).ConfigureAwait(false);
                 if (searchResults == null)
                 {
                     // The token may be stale: refresh and retry once.
@@ -159,7 +159,7 @@ namespace PhoenixAdult.Sites
                         break;
                     }
 
-                    searchResults = await GetDataFromAPI(Helper.GetSearchSearchURL(siteNum) + url, instanceToken, cancellationToken).ConfigureAwait(false);
+                    searchResults = await GetDataFromAPI(Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum)) + url, instanceToken, cancellationToken).ConfigureAwait(false);
                 }
 
                 if (searchResults == null)
@@ -213,11 +213,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             if (sceneID == null)
             {
@@ -230,7 +226,7 @@ namespace PhoenixAdult.Sites
                 return result;
             }
 
-            var url = $"{Helper.GetSearchSearchURL(siteNum)}/v2/releases?type={sceneID[1]}&id={sceneID[0]}";
+            var url = $"{Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum))}/v2/releases?type={sceneID[1]}&id={sceneID[0]}";
             var sceneData = await GetDataFromAPI(url, instanceToken, cancellationToken).ConfigureAwait(false);
             if (sceneData == null)
             {
@@ -253,7 +249,7 @@ namespace PhoenixAdult.Sites
                 return result;
             }
 
-            string domain = new Uri(Helper.GetSearchBaseURL(siteNum)).Host,
+            string domain = new Uri(Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))).Host,
                 sceneTypeURL = sceneID[1];
 
             switch (domain)
@@ -267,7 +263,7 @@ namespace PhoenixAdult.Sites
                     break;
             }
 
-            var sceneURL = Helper.GetSearchBaseURL(siteNum) + $"/{sceneTypeURL}/{sceneID[0]}/0";
+            var sceneURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + $"/{sceneTypeURL}/{sceneID[0]}/0";
 
             result.Item.ExternalId = sceneURL;
 
@@ -294,7 +290,7 @@ namespace PhoenixAdult.Sites
 
             foreach (var actorLink in sceneData["actors"])
             {
-                var actorPageURL = $"{Helper.GetSearchSearchURL(siteNum)}/v1/actors?id={actorLink["id"]}";
+                var actorPageURL = $"{Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum))}/v1/actors?id={actorLink["id"]}";
                 var actorData = await GetDataFromAPI(actorPageURL, instanceToken, cancellationToken).ConfigureAwait(false);
                 if (actorData != null)
                 {
@@ -332,7 +328,7 @@ namespace PhoenixAdult.Sites
                 return result;
             }
 
-            var url = $"{Helper.GetSearchSearchURL(siteNum)}/v2/releases?type={sceneID[1]}&id={sceneID[0]}";
+            var url = $"{Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum))}/v2/releases?type={sceneID[1]}&id={sceneID[0]}";
             var sceneData = await GetDataFromAPI(url, instanceToken, cancellationToken).ConfigureAwait(false);
             if (sceneData == null)
             {
@@ -383,7 +379,7 @@ namespace PhoenixAdult.Sites
         /// </summary>
         private static async Task<string> FetchTokenFromSite(int[] siteNum, CancellationToken cancellationToken)
         {
-            var baseUrl = Helper.GetSearchBaseURL(siteNum);
+            var baseUrl = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum));
 
             try
             {
@@ -395,7 +391,7 @@ namespace PhoenixAdult.Sites
                     return token;
                 }
             }
-            catch (Exception e)
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
                 Logger.Error($"Token HEAD request failed for {baseUrl}: {e.Message}");
             }
@@ -416,7 +412,7 @@ namespace PhoenixAdult.Sites
                     return token;
                 }
             }
-            catch (Exception e)
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
                 Logger.Error($"Token GET request failed for {baseUrl}: {e.Message}");
             }
@@ -432,7 +428,7 @@ namespace PhoenixAdult.Sites
                         return token;
                     }
                 }
-                catch (Exception e)
+                catch (Exception e) when (!cancellationToken.IsCancellationRequested)
                 {
                     Logger.Error($"Token FlareSolverr request failed for {baseUrl}: {e.Message}");
                 }
@@ -467,8 +463,9 @@ namespace PhoenixAdult.Sites
                 var tokenData = JObject.Parse(res);
                 return tokenData["exp"] == null || (long)tokenData["exp"] > DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             }
-            catch (Exception)
+            catch (Exception e) when (e is FormatException or Newtonsoft.Json.JsonException or ArgumentException)
             {
+                // Malformed token: treat it as expired.
                 return false;
             }
         }

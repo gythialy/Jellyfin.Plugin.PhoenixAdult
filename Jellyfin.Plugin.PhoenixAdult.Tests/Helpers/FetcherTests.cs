@@ -50,7 +50,8 @@ public class FetcherTests
     {
         // Release builds merge HtmlAgilityPack into the plugin assembly, so reflection avoids
         // binding the test assembly to the standalone HtmlNode type.
-        var fetchTask = (Task)FetchHtmlMethod.Invoke(null, new object?[] { url, CancellationToken.None, headers, null })!;
+        // params HttpStatusCode[] is bound explicitly because reflection does not expand it.
+        var fetchTask = (Task)FetchHtmlMethod.Invoke(null, new object?[] { url, CancellationToken.None, headers, null, Array.Empty<System.Net.HttpStatusCode>() })!;
         await fetchTask;
         var document = fetchTask.GetType().GetProperty("Result")!.GetValue(fetchTask)!;
         var body = document.GetType().GetMethod("SelectSingleNode", new[] { typeof(string) })!

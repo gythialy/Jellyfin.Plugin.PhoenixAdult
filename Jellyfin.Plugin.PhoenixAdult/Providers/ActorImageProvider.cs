@@ -15,6 +15,7 @@ using Newtonsoft.Json.Linq;
 using PhoenixAdult.Configuration;
 using PhoenixAdult.Helpers;
 using PhoenixAdult.Helpers.Utils;
+using PhoenixAdult.Sites;
 
 #if __EMBY__
 using MediaBrowser.Common.Net;
@@ -194,7 +195,7 @@ namespace PhoenixAdult.Providers
                             IEnumerable<RemoteImageInfo> imgs = new List<RemoteImageInfo>();
                             try
                             {
-                                imgs = await provider.GetImages(siteNum, curID.Skip(2).ToArray(), item, cancellationToken).ConfigureAwait(false);
+                                imgs = await provider.GetImages(SiteKey.FromLegacy(siteNum), curID.Skip(2).ToArray(), item, cancellationToken).ConfigureAwait(false);
                             }
                             catch (Exception e)
                             {

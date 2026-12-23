@@ -48,7 +48,7 @@ public class ProviderRegressionSearchTests
             if (c.MinDialogImageRatio > 0)
             {
                 // Re-run the dialog thumbnail path, which GetImages covers.
-                var filled = await ProviderRegressionRunner.FillDialogImagesAsync(c.SiteNum, outcome.Results, timeout.Token).ConfigureAwait(false);
+                var filled = await ProviderRegressionRunner.FillDialogImagesAsync(c.SiteNum, outcome.Results, timeout.Token);
                 var targets = filled.Take(MovieProvider.MaxThumbnailFillCount).ToList();
                 var withDialogImage = targets.Count(r => !string.IsNullOrEmpty(r.ImageUrl));
                 var dialogRatio = targets.Count == 0 ? 0 : (double)withDialogImage / targets.Count;

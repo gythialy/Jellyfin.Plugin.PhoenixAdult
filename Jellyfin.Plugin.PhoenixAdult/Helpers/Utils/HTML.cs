@@ -10,7 +10,21 @@ namespace PhoenixAdult.Helpers.Utils
 {
     internal static class HTML
     {
-        public static async Task<HtmlNode> ElementFromURL(string url, CancellationToken cancellationToken, IDictionary<string, string> headers = null, IDictionary<string, string> cookies = null, params HttpStatusCode[] additionalSuccessStatusCodes)
+        // Only the Fetcher facade calls this; sites go through Fetcher.Html.
+        internal static async Task<HtmlNode> ElementFromURL(string url, CancellationToken cancellationToken, IDictionary<string, string> headers = null, IDictionary<string, string> cookies = null, params HttpStatusCode[] additionalSuccessStatusCodes)
+            => (await ElementFromURLWithStatus(url, cancellationToken, headers, cookies, additionalSuccessStatusCodes).ConfigureAwait(false)).Html;
+
+        /// <summary>
+        /// Same as <see cref="ElementFromURL"/> but also reports the status, so the caller can tell a
+        /// Cloudflare edge error (520-524 with a tiny body) from a real page.
+        /// </summary>
+        /// <param name="url">Page URL.</param>
+        /// <param name="cancellationToken">Cancellation token.</param>
+        /// <param name="headers">Extra request headers.</param>
+        /// <param name="cookies">Cookies to send.</param>
+        /// <param name="additionalSuccessStatusCodes">Status codes to treat as success.</param>
+        /// <returns>The document and the response status.</returns>
+        internal static async Task<(HtmlNode Html, HttpStatusCode Status, bool IsOK)> ElementFromURLWithStatus(string url, CancellationToken cancellationToken, IDictionary<string, string> headers = null, IDictionary<string, string> cookies = null, params HttpStatusCode[] additionalSuccessStatusCodes)
         {
             var html = new HtmlDocument().DocumentNode;
             using var http = await HTTP.Request(url, cancellationToken, headers, cookies, additionalSuccessStatusCodes).ConfigureAwait(false);
@@ -23,7 +37,7 @@ namespace PhoenixAdult.Helpers.Utils
                 Logger.Error($"Error loading '{LogRedaction.SanitizeUrl(url)}' ({http.StatusCode})");
             }
 
-            return html;
+            return (html, http.StatusCode, http.IsOK);
         }
 
         public static HtmlNode ElementFromString(string data)

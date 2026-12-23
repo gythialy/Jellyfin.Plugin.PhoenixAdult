@@ -4,9 +4,6 @@ using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
 using HtmlAgilityPack;
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Providers;
@@ -18,12 +15,12 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class SiteMissaX : IProviderBase
+    internal class SiteMissaX : IProviderBase
     {
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
             var result = new List<RemoteSearchResult>();
-            var searchURL = Helper.GetSearchSearchURL(siteNum) + searchTitle.Replace(" ", "+");
+            var searchURL = Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum)) + searchTitle.Replace(" ", "+");
             var http = await HTTP.Request(searchURL, cancellationToken);
             if (http.IsOK)
             {
@@ -43,7 +40,7 @@ namespace PhoenixAdult.Sites
 
                     var dateNode = searchResult.SelectSingleNode(".//span[@class='update_thumb_date'] | .//span[@class='date'] | .//div[contains(@class, 'updateDetails')]/p/span[2] | .//div[contains(@class, 'update_date')]");
                     var releaseDate = string.Empty;
-                    if (dateNode != null && DateTime.TryParse(dateNode.InnerText.Trim(), out var parsedDate))
+                    if (dateNode != null && DateParser.TryParseInvariant(dateNode.InnerText.Trim(), out var parsedDate))
                     {
                         releaseDate = parsedDate.ToString("yyyy-MM-dd");
                     }
@@ -51,13 +48,13 @@ namespace PhoenixAdult.Sites
                     var image = searchResult.SelectSingleNode(".//img")?.GetAttributeValue("src", string.Empty);
                     if (image != null && !image.StartsWith("http"))
                     {
-                        image = Helper.GetSearchBaseURL(siteNum) + image;
+                        image = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + image;
                     }
 
                     result.Add(new RemoteSearchResult
                     {
                         ProviderIds = { { Plugin.Instance.Name, curID } },
-                        Name = $"{titleNoFormatting} [{Helper.GetSearchSiteName(siteNum)}] {releaseDate}",
+                        Name = $"{titleNoFormatting} [{Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum))}] {releaseDate}",
                         SearchProviderName = Plugin.Instance.Name,
                         ImageUrl = image,
                     });
@@ -69,11 +66,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
             var movie = (Movie)result.Item;
             var sceneURL = Helper.Decode(sceneID[0]);
             var http = await HTTP.Request(sceneURL, cancellationToken);
@@ -92,14 +85,14 @@ namespace PhoenixAdult.Sites
                 movie.Overview = summaryNode.InnerText.Replace("Includes:", string.Empty).Replace("Synopsis:", string.Empty).Trim();
             }
 
-            movie.AddStudio(Helper.GetSearchSiteName(siteNum));
-            movie.AddCollection(Helper.GetSearchSiteName(siteNum));
+            movie.AddStudio(Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum)));
+            movie.AddCollection(Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum)));
 
             var dateNode = doc.DocumentNode.SelectSingleNode("//span[@class='update_date'] | //span[contains(@class, 'availdate')] | //p[@class='dvd-scenes__data']");
             if (dateNode != null)
             {
                 var dateText = dateNode.InnerText.Split('|').Length > 1 ? dateNode.InnerText.Split('|')[1] : dateNode.InnerText;
-                if (DateTime.TryParse(dateText.Replace("Available to Members Now", string.Empty).Replace("Added:", string.Empty).Trim(), out var parsedDate))
+                if (DateParser.TryParseInvariant(dateText.Replace("Available to Members Now", string.Empty).Replace("Added:", string.Empty).Trim(), out var parsedDate))
                 {
                     movie.PremiereDate = parsedDate;
                     movie.ProductionYear = parsedDate.Year;
@@ -126,12 +119,12 @@ namespace PhoenixAdult.Sites
 
                         if (!string.IsNullOrEmpty(actorPhotoURL) && !actorPhotoURL.StartsWith("http"))
                         {
-                            actorPhotoURL = Helper.GetSearchBaseURL(siteNum) + actorPhotoURL;
+                            actorPhotoURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + actorPhotoURL;
                         }
                     }
                 }
 
-                result.AddPerson(new PersonInfo { Name = actorName, Type = PersonKind.Actor, ImageUrl = actorPhotoURL });
+                result.AddPerson(new PersonInfo { Name = actorName, Type = PlatformAdapter.Actor, ImageUrl = actorPhotoURL });
             }
 
             foreach (var genreLink in doc.DocumentNode.SelectNodes("//span[contains(@class, 'update_tags')]//a | //p[@class='dvd-scenes__data'][2]//a"))
@@ -163,7 +156,7 @@ namespace PhoenixAdult.Sites
                         {
                             if (!imgUrl.StartsWith("http"))
                             {
-                                imgUrl = Helper.GetSearchBaseURL(siteNum) + "/" + imgUrl;
+                                imgUrl = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + "/" + imgUrl;
                             }
 
                             images.Add(new RemoteImageInfo { Url = imgUrl.Split('?')[0] });

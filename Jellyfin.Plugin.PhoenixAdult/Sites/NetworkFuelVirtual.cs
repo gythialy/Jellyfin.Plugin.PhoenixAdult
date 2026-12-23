@@ -6,9 +6,6 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using HtmlAgilityPack;
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Providers;
@@ -20,7 +17,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class NetworkFuelVirtual : IProviderBase
+    internal class NetworkFuelVirtual : IProviderBase
     {
         private static readonly Dictionary<string, Dictionary<int, List<string>>> ActorDb = new Dictionary<string, Dictionary<int, List<string>>>
         {
@@ -81,7 +78,7 @@ namespace PhoenixAdult.Sites
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
             var result = new List<RemoteSearchResult>();
-            string searchUrl = Helper.GetSearchSearchURL(siteNum) + Uri.EscapeDataString(searchTitle);
+            string searchUrl = Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum)) + Uri.EscapeDataString(searchTitle);
             var httpResult = await HTTP.Request(searchUrl, HttpMethod.Get, cancellationToken);
             if (!httpResult.IsOK)
             {
@@ -99,7 +96,7 @@ namespace PhoenixAdult.Sites
                     string curId = Helper.Encode(titleNode?.GetAttributeValue("href", string.Empty));
                     string releaseDate = string.Empty;
                     var dateNode = node.SelectSingleNode(".//span[@class='date']");
-                    if (dateNode != null && DateTime.TryParse(dateNode.InnerText.Replace("Added ", string.Empty).Trim(), out var parsedDate))
+                    if (dateNode != null && DateParser.TryParseInvariant(dateNode.InnerText.Replace("Added ", string.Empty).Trim(), out var parsedDate))
                     {
                         releaseDate = parsedDate.ToString("yyyy-MM-dd");
                     }
@@ -107,13 +104,13 @@ namespace PhoenixAdult.Sites
                     var imgUrl = node.SelectSingleNode(".//img[@class='thumbs']")?.GetAttributeValue("src", string.Empty);
                     if (imgUrl != string.Empty)
                     {
-                        imgUrl = Helper.GetSearchBaseURL(siteNum) + imgUrl;
+                        imgUrl = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + imgUrl;
                     }
 
                     result.Add(new RemoteSearchResult
                     {
                         ProviderIds = { { Plugin.Instance.Name, $"{curId}|{releaseDate}" } },
-                        Name = $"{titleNoFormatting} [FuelVirtual/{Helper.GetSearchSiteName(siteNum)}] {releaseDate}",
+                        Name = $"{titleNoFormatting} [FuelVirtual/{Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum))}] {releaseDate}",
                         SearchProviderName = Plugin.Instance.Name,
                         ImageUrl = imgUrl,
                     });
@@ -125,17 +122,13 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             string[] providerIds = sceneID[0].Split('|');
-            string siteName = Helper.GetSearchSiteName(siteNum).Trim();
+            string siteName = Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum)).Trim();
             string sceneUrl = Helper.Decode(providerIds[0]);
             string serverPath = siteName == "NewGirlPOV" ? "/tour/newgirlpov/" : "/membersarea/";
-            sceneUrl = Helper.GetSearchBaseURL(siteNum) + serverPath + sceneUrl;
+            sceneUrl = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + serverPath + sceneUrl;
             string sceneDate = providerIds.Length > 1 ? providerIds[1] : null;
 
             var httpResult = await HTTP.Request(sceneUrl, HttpMethod.Get, cancellationToken);
@@ -160,7 +153,7 @@ namespace PhoenixAdult.Sites
             movie.AddStudio("FuelVirtual");
             movie.AddStudio(siteName);
 
-            if (!string.IsNullOrEmpty(sceneDate) && DateTime.TryParse(sceneDate, out var parsedDate))
+            if (!string.IsNullOrEmpty(sceneDate) && DateParser.TryParseInvariant(sceneDate, out var parsedDate))
             {
                 movie.PremiereDate = parsedDate;
                 movie.ProductionYear = parsedDate.Year;
@@ -203,14 +196,14 @@ namespace PhoenixAdult.Sites
                 {
                     foreach (var actorName in ActorDb[siteName][id])
                     {
-                        ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actorName, Type = PersonKind.Actor });
+                        ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actorName, Type = PlatformAdapter.Actor });
                     }
                 }
                 else
                 {
                     foreach (var actor in actorNodes)
                     {
-                        ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actor.InnerText.Trim(), Type = PersonKind.Actor });
+                        ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actor.InnerText.Trim(), Type = PlatformAdapter.Actor });
                     }
                 }
             }
@@ -222,10 +215,10 @@ namespace PhoenixAdult.Sites
         {
             var images = new List<RemoteImageInfo>();
             string[] providerIds = sceneID[0].Split('|');
-            string siteName = Helper.GetSearchSiteName(siteNum).Trim();
+            string siteName = Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum)).Trim();
             string sceneUrl = Helper.Decode(providerIds[0]);
             string serverPath = siteName == "NewGirlPOV" ? "/tour/newgirlpov/" : "/membersarea/";
-            sceneUrl = Helper.GetSearchBaseURL(siteNum) + serverPath + sceneUrl;
+            sceneUrl = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + serverPath + sceneUrl;
 
             var httpResult = await HTTP.Request(sceneUrl, HttpMethod.Get, cancellationToken);
             if (!httpResult.IsOK)
@@ -243,11 +236,11 @@ namespace PhoenixAdult.Sites
                     string imageUrl = img.GetAttributeValue("src", string.Empty);
                     if (imageUrl.StartsWith("/"))
                     {
-                        imageUrl = Helper.GetSearchBaseURL(siteNum) + imageUrl;
+                        imageUrl = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + imageUrl;
                     }
                     else
                     {
-                        imageUrl = $"{Helper.GetSearchBaseURL(siteNum)}/tour/newgirlpov/{imageUrl}";
+                        imageUrl = $"{Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))}/tour/newgirlpov/{imageUrl}";
                     }
 
                     images.Add(new RemoteImageInfo { Url = imageUrl });
@@ -264,7 +257,7 @@ namespace PhoenixAdult.Sites
                 {
                     foreach (var img in photoNodes)
                     {
-                        images.Add(new RemoteImageInfo { Url = Helper.GetSearchBaseURL(siteNum) + img.GetAttributeValue("src", string.Empty) });
+                        images.Add(new RemoteImageInfo { Url = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + img.GetAttributeValue("src", string.Empty) });
                     }
                 }
             }
@@ -272,7 +265,7 @@ namespace PhoenixAdult.Sites
             var match = Regex.Match(httpResult.Content, @"image:\s*""(.+)""");
             if (match.Success)
             {
-                images.Add(new RemoteImageInfo { Url = Helper.GetSearchBaseURL(siteNum) + match.Groups[1].Value });
+                images.Add(new RemoteImageInfo { Url = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + match.Groups[1].Value });
             }
 
             if (images.Any())

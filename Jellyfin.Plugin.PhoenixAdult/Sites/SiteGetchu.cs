@@ -17,10 +17,6 @@ using PhoenixAdult.Extensions;
 using PhoenixAdult.Helpers;
 using PhoenixAdult.Helpers.Utils;
 
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
-
 namespace PhoenixAdult.Sites
 {
     /// <summary>
@@ -28,15 +24,15 @@ namespace PhoenixAdult.Sites
     /// Pages are EUC-JP: decoded by charset already, and re-decoded from the raw bytes when that garbles.
     /// The site search answers 403 to non-JP IPs, so Search needs the id in the title.
     /// </summary>
-    public class SiteGetchu : IProviderBase
+    internal class SiteGetchu : IProviderBase
     {
         private const string SiteName = "Getchu";
 
         private static readonly Regex ItemIdRegex = new Regex(
             @"(?:GETCHU[-_\s]?|ITEM)?(?<num>\d{5,8})",
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
-        private static readonly Regex RuntimeRegex = new Regex(@"([0-9]+)\u5206([0-9]+)\u79d2", RegexOptions.CultureInvariant);
+        private static readonly Regex RuntimeRegex = new Regex(@"([0-9]+)\u5206([0-9]+)\u79d2", RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
         private static readonly string[] GenreLabels = { "\u30ab\u30c6\u30b4\u30ea", "\u8da3\u5411", "\u4f5c\u54c1\u7a2e\u5225" };
 
@@ -46,9 +42,9 @@ namespace PhoenixAdult.Sites
             {
                 Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
             }
-            catch (Exception)
+            catch (ArgumentException)
             {
-                // Already registered or unsupported: ignore.
+                // Already registered: the provider is process-wide.
             }
         }
 
@@ -84,7 +80,7 @@ namespace PhoenixAdult.Sites
                     ImageUrl = ExtractCover(doc),
                 });
             }
-            catch (Exception e)
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
                 Logger.Error($"Getchu search error: \"{searchTitle}\" ({e.Message})");
             }
@@ -94,11 +90,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             if (siteNum == null || sceneID == null || sceneID.Length == 0)
             {
@@ -155,7 +147,7 @@ namespace PhoenixAdult.Sites
             }
 
             var releaseDate = GetField(doc, "\u914d\u4fe1\u958b\u59cb\u65e5");
-            if (DateTime.TryParseExact(releaseDate, "yyyy/MM/dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var published))
+            if (DateParser.TryParseExact(releaseDate, "yyyy/MM/dd") is DateTime published)
             {
                 movie.PremiereDate = published;
                 movie.ProductionYear = published.Year;
@@ -235,7 +227,7 @@ namespace PhoenixAdult.Sites
         }
 
         private static string BuildItemUrl(int[] siteNum, string itemId)
-            => $"{Helper.GetSearchBaseURL(siteNum)}/i/item{itemId}";
+            => $"{Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))}/i/item{itemId}";
 
         private static string ResolveUrl(int[] siteNum, string sceneId)
         {
@@ -255,7 +247,7 @@ namespace PhoenixAdult.Sites
                 return string.Empty;
             }
 
-            return url.StartsWith("/", StringComparison.Ordinal) ? Helper.GetSearchBaseURL(siteNum) + url : url;
+            return url.StartsWith("/", StringComparison.Ordinal) ? Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + url : url;
         }
 
         private static async Task<HtmlNode> LoadDocument(string url, CancellationToken cancellationToken)
@@ -283,7 +275,7 @@ namespace PhoenixAdult.Sites
 
                 return doc;
             }
-            catch (Exception e)
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
                 Logger.Error($"Getchu load error: \"{url}\" ({e.Message})");
                 return null;
@@ -315,7 +307,7 @@ namespace PhoenixAdult.Sites
                     }
                 }
             }
-            catch (Exception)
+            catch (ArgumentException)
             {
                 // Codepage unavailable: keep the decoded content.
             }

@@ -7,9 +7,6 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using HtmlAgilityPack;
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Providers;
@@ -21,7 +18,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class NetworkAdultEmpireCash : IProviderBase
+    internal class NetworkAdultEmpireCash : IProviderBase
     {
         private readonly Dictionary<string, string> cookies = new Dictionary<string, string> { { "ageConfirmed", "true" } };
 
@@ -49,7 +46,7 @@ namespace PhoenixAdult.Sites
 
                     string releaseDate = string.Empty;
                     var dateNode = detailsPageElements.SelectSingleNode("//div[@class='release-date']");
-                    if (dateNode != null && DateTime.TryParseExact(dateNode.InnerText.Trim(), "MMM d, yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsedDate))
+                    if (dateNode != null && DateParser.TryParseExact(dateNode.InnerText.Trim(), "MMM d, yyyy") is DateTime parsedDate)
                     {
                         releaseDate = parsedDate.ToString("yyyy-MM-dd");
                     }
@@ -140,11 +137,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             string sceneUrl = Helper.Decode(sceneID[0]);
             if (!sceneUrl.StartsWith("http"))
@@ -152,7 +145,7 @@ namespace PhoenixAdult.Sites
                 sceneUrl = Helper.GetSearchBaseURL(siteNum) + sceneUrl;
             }
 
-            var detailsPageElements = await HTML.ElementFromURL(sceneUrl, cancellationToken, headers: null, cookies: this.cookies);
+            var detailsPageElements = await Fetcher.Html(sceneUrl, cancellationToken, headers: null, cookies: this.cookies);
             if (detailsPageElements == null)
             {
                 return result;
@@ -183,7 +176,7 @@ namespace PhoenixAdult.Sites
             if (dateNode != null)
             {
                 var dateText = dateNode.InnerText.Replace("Released:", string.Empty).Trim();
-                if (DateTime.TryParseExact(dateText, "MMM d, yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsedDate))
+                if (DateParser.TryParseExact(dateText, "MMM d, yyyy") is DateTime parsedDate)
                 {
                     movie.PremiereDate = parsedDate;
                     movie.ProductionYear = parsedDate.Year;
@@ -206,7 +199,7 @@ namespace PhoenixAdult.Sites
                 {
                     string actorName = actorNode.GetAttributeValue("title", string.Empty);
                     string actorPhotoUrl = actorNode.GetAttributeValue("data-bgsrc", string.Empty);
-                    ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actorName, Type = PersonKind.Actor, ImageUrl = actorPhotoUrl });
+                    ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actorName, Type = PlatformAdapter.Actor, ImageUrl = actorPhotoUrl });
                 }
             }
 
@@ -216,7 +209,7 @@ namespace PhoenixAdult.Sites
                 foreach (var actorNode in actorNodes2)
                 {
                     string actorName = actorNode.InnerText.Trim();
-                    ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actorName, Type = PersonKind.Actor });
+                    ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actorName, Type = PlatformAdapter.Actor });
                 }
             }
 
@@ -224,7 +217,7 @@ namespace PhoenixAdult.Sites
             if (directorNode != null)
             {
                 string directorName = directorNode.InnerText.Trim();
-                ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = directorName, Type = PersonKind.Director });
+                ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = directorName, Type = PlatformAdapter.Director });
             }
 
             return result;
@@ -239,7 +232,7 @@ namespace PhoenixAdult.Sites
                 sceneUrl = Helper.GetSearchBaseURL(siteNum) + sceneUrl;
             }
 
-            var detailsPageElements = await HTML.ElementFromURL(sceneUrl, cancellationToken, this.cookies);
+            var detailsPageElements = await Fetcher.Html(sceneUrl, cancellationToken, this.cookies);
             if (detailsPageElements == null)
             {
                 return images;

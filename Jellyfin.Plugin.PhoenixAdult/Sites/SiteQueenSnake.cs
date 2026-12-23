@@ -5,9 +5,6 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using HtmlAgilityPack;
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Providers;
@@ -19,7 +16,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class SiteQueenSnake : IProviderBase
+    internal class SiteQueenSnake : IProviderBase
     {
         private static readonly HashSet<string> SiteActors = new HashSet<string>
         {
@@ -33,7 +30,7 @@ namespace PhoenixAdult.Sites
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
             var result = new List<RemoteSearchResult>();
-            var searchURL = $"{Helper.GetSearchSearchURL(siteNum)}{searchTitle.Replace(" ", "-").ToLower()}/";
+            var searchURL = $"{Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum))}{searchTitle.Replace(" ", "-").ToLower()}/";
             var http = await HTTP.Request(searchURL, cancellationToken, null, new Dictionary<string, string> { { "cLegalAge", "true" } });
             if (http.IsOK)
             {
@@ -54,14 +51,14 @@ namespace PhoenixAdult.Sites
 
                     var titleNoFormatting = searchResult.SelectSingleNode(".//span[@class='contentFilmName']").InnerText.Trim();
                     var date = searchResult.SelectSingleNode(".//span[@class='contentFileDate']").InnerText.Trim().Split('•')[0].Trim();
-                    if (DateTime.TryParse(date, out var parsedDate))
+                    if (DateParser.TryParseInvariant(date, out var parsedDate))
                     {
                         var releaseDate = parsedDate.ToString("yyyy-MM-dd");
                         var curID = Helper.Encode(searchTitle.Replace(" ", "-").ToLower());
                         result.Add(new RemoteSearchResult
                         {
                             ProviderIds = { { Plugin.Instance.Name, curID } },
-                            Name = $"{titleNoFormatting} [{Helper.GetSearchSiteName(siteNum)}] {releaseDate}",
+                            Name = $"{titleNoFormatting} [{Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum))}] {releaseDate}",
                             SearchProviderName = Plugin.Instance.Name,
                         });
                     }
@@ -73,13 +70,9 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
             var movie = (Movie)result.Item;
-            var sceneURL = $"{Helper.GetSearchSearchURL(siteNum)}{Helper.Decode(sceneID[0])}";
+            var sceneURL = $"{Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum))}{Helper.Decode(sceneID[0])}";
             var http = await HTTP.Request(sceneURL, cancellationToken, null, new Dictionary<string, string> { { "cLegalAge", "true" } });
             if (!http.IsOK)
             {
@@ -91,13 +84,13 @@ namespace PhoenixAdult.Sites
 
             movie.Name = doc.DocumentNode.SelectSingleNode("//span[@class='contentFilmName']").InnerText.Trim();
             movie.Overview = doc.DocumentNode.SelectSingleNode("//div[@class='contentPreviewDescription']")?.InnerText.Trim();
-            movie.AddStudio(Helper.GetSearchSiteName(siteNum));
-            movie.AddCollection(Helper.GetSearchSiteName(siteNum));
+            movie.AddStudio(Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum)));
+            movie.AddCollection(Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum)));
             movie.AddGenre("BDSM");
             movie.AddGenre("S&M");
 
             var date = doc.DocumentNode.SelectSingleNode("//span[@class='contentFileDate']").InnerText.Trim().Split('•')[0].Trim();
-            if (DateTime.TryParseExact(date, "yyyy MMMM d", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsedDate))
+            if (DateParser.TryParseExact(date, "yyyy MMMM d") is DateTime parsedDate)
             {
                 movie.PremiereDate = parsedDate;
                 movie.ProductionYear = parsedDate.Year;
@@ -108,7 +101,7 @@ namespace PhoenixAdult.Sites
                 var name = genreLink.InnerText.Trim();
                 if (SiteActors.Contains(name.ToLower()))
                 {
-                    result.AddPerson(new PersonInfo { Name = name, Type = PersonKind.Actor });
+                    result.AddPerson(new PersonInfo { Name = name, Type = PlatformAdapter.Actor });
                 }
                 else
                 {
@@ -122,7 +115,7 @@ namespace PhoenixAdult.Sites
         public async Task<IEnumerable<RemoteImageInfo>> GetImages(int[] siteNum, string[] sceneID, BaseItem item, CancellationToken cancellationToken)
         {
             var images = new List<RemoteImageInfo>();
-            var sceneURL = $"{Helper.GetSearchSearchURL(siteNum)}{Helper.Decode(sceneID[0])}";
+            var sceneURL = $"{Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum))}{Helper.Decode(sceneID[0])}";
             var http = await HTTP.Request(sceneURL, cancellationToken, null, new Dictionary<string, string> { { "cLegalAge", "true" } });
             if (http.IsOK)
             {
@@ -130,7 +123,7 @@ namespace PhoenixAdult.Sites
                 doc.LoadHtml(http.Content);
                 foreach (var poster in doc.DocumentNode.SelectNodes("//div[@class='contentBlock']//img[contains(@src, 'preview')]/@src"))
                 {
-                    var posterUrl = $"{Helper.GetSearchBaseURL(siteNum)}{poster.GetAttributeValue("src", string.Empty).Split('?')[0]}";
+                    var posterUrl = $"{Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))}{poster.GetAttributeValue("src", string.Empty).Split('?')[0]}";
                     images.Add(new RemoteImageInfo { Url = posterUrl });
                 }
             }
