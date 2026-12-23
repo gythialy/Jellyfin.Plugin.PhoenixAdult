@@ -14,7 +14,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class SiteClips4Sale : IProviderBase
+    internal class SiteClips4Sale : IProviderBase
     {
         private static readonly IList<string> TitleCleanupWords = new List<string>
         {
@@ -39,13 +39,13 @@ namespace PhoenixAdult.Sites
                 searchTitle = string.Join(" ", parts.Skip(1));
             }
 
-            var url = Helper.GetSearchSearchURL(siteNum) + $"{studioId}/*/Cat0-AllCategories/Page1/SortBy-bestmatch/Limit50/search/{searchTitle}";
-            var data = await HTML.ElementFromURL(url, cancellationToken).ConfigureAwait(false);
+            var url = Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum)) + $"{studioId}/*/Cat0-AllCategories/Page1/SortBy-bestmatch/Limit50/search/{searchTitle}";
+            var data = await Fetcher.Html(url, cancellationToken).ConfigureAwait(false);
 
             var searchResults = data.SelectNodesSafe("//div[contains(@class, 'clipWrapper')]//section[contains(@id, 'studioListItem')]");
             foreach (var searchResult in searchResults)
             {
-                var sceneURL = new Uri(Helper.GetSearchBaseURL(siteNum) + searchResult.SelectSingleText(".//h3//a/@href"));
+                var sceneURL = new Uri(Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + searchResult.SelectSingleText(".//h3//a/@href"));
                 var sceneId = GetSceneIdFromSceneURL(sceneURL.AbsoluteUri);
                 string curID = Helper.Encode(sceneURL.PathAndQuery),
                     sceneName = CleanupTitle(searchResult.SelectSingleText(".//h3")),
@@ -66,11 +66,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             if (sceneID == null)
             {
@@ -80,10 +76,10 @@ namespace PhoenixAdult.Sites
             var sceneURL = Helper.Decode(sceneID[0]);
             if (!sceneURL.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
-                sceneURL = Helper.GetSearchBaseURL(siteNum) + sceneURL;
+                sceneURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneURL;
             }
 
-            var sceneData = await HTML.ElementFromURL(sceneURL, cancellationToken).ConfigureAwait(false);
+            var sceneData = await Fetcher.Html(sceneURL, cancellationToken).ConfigureAwait(false);
 
             result.Item.ExternalId = sceneURL;
             result.Item.Name = CleanupTitle(sceneData.SelectSingleText("//h3"));
@@ -97,7 +93,7 @@ namespace PhoenixAdult.Sites
             }
 
             var sceneDate = sceneData.SelectSingleText("//span[contains(text(), 'Added:')]/span").Split(' ')[0];
-            if (DateTime.TryParseExact(sceneDate, "M/d/yy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var sceneDateObj))
+            if (DateParser.TryParseExact(sceneDate, "M/d/yy") is DateTime sceneDateObj)
             {
                 result.Item.PremiereDate = sceneDateObj;
             }
@@ -126,7 +122,7 @@ namespace PhoenixAdult.Sites
             var sceneURL = Helper.Decode(sceneID[0]);
             if (!sceneURL.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
-                sceneURL = Helper.GetSearchBaseURL(siteNum) + sceneURL;
+                sceneURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneURL;
             }
 
             var sceneId = GetSceneIdFromSceneURL(sceneURL);

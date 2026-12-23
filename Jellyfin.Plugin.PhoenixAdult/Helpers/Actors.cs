@@ -45,9 +45,9 @@ namespace PhoenixAdult.Helpers
 
 #if __EMBY__
 #else
-                if (newPeople.Type == PersonKind.Unknown)
+                if (newPeople.Type == PlatformAdapter.UnknownPerson)
                 {
-                    newPeople.Type = PersonKind.Actor;
+                    newPeople.Type = PlatformAdapter.Actor;
                 }
 #endif
                 if (!newPeoples.Any(o => o.Name == newPeople.Name))

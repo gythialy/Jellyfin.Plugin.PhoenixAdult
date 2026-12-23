@@ -4,9 +4,6 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using HtmlAgilityPack;
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Providers;
@@ -18,7 +15,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class NetworkAbbyWinters : IProviderBase
+    internal class NetworkAbbyWinters : IProviderBase
     {
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
@@ -29,12 +26,12 @@ namespace PhoenixAdult.Sites
             }
 
             var searchResults = new HashSet<string>();
-            var modelResults = await HTML.ElementFromURL($"{Helper.GetSearchSearchURL(siteNum)}{Uri.EscapeDataString(searchTitle)}", cancellationToken);
+            var modelResults = await Fetcher.Html($"{Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum))}{Uri.EscapeDataString(searchTitle)}", cancellationToken);
             if (modelResults != null && int.Parse(modelResults.SelectSingleNode("//span[@id='browse-total-count']")?.InnerText.Trim() ?? "0") != 0)
             {
                 foreach (var modelURL in modelResults.SelectNodes("//div[@id='browse-grid']/main/article//a[@class]/@href"))
                 {
-                    var modelPageResults = await HTML.ElementFromURL(modelURL.GetAttributeValue("href", string.Empty), cancellationToken);
+                    var modelPageResults = await Fetcher.Html(modelURL.GetAttributeValue("href", string.Empty), cancellationToken);
                     if (modelPageResults != null)
                     {
                         foreach (var sceneURL in modelPageResults.SelectNodes("//div[@id='subject-shoots']//h2//@href"))
@@ -63,7 +60,7 @@ namespace PhoenixAdult.Sites
             HtmlNode actorPageElements = null;
             foreach (var sceneURL in searchResults)
             {
-                var detailsPageElements = await HTML.ElementFromURL(sceneURL, cancellationToken);
+                var detailsPageElements = await Fetcher.Html(sceneURL, cancellationToken);
                 if (detailsPageElements == null)
                 {
                     continue;
@@ -76,7 +73,7 @@ namespace PhoenixAdult.Sites
 
                 if (modelURL != prevModelURL)
                 {
-                    actorPageElements = await HTML.ElementFromURL(modelURL, cancellationToken);
+                    actorPageElements = await Fetcher.Html(modelURL, cancellationToken);
                     prevModelURL = modelURL;
                 }
 
@@ -108,17 +105,13 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             string[] providerIds = sceneID[0].Split('|');
             string sceneURL = Helper.Decode(providerIds[0]);
             string sceneDate = providerIds.Length > 1 ? providerIds[1] : null;
 
-            var detailsPageElements = await HTML.ElementFromURL(sceneURL, cancellationToken);
+            var detailsPageElements = await Fetcher.Html(sceneURL, cancellationToken);
             if (detailsPageElements == null)
             {
                 return result;
@@ -141,7 +134,7 @@ namespace PhoenixAdult.Sites
             movie.AddStudio(tagline);
             movie.AddCollection(tagline);
 
-            if (!string.IsNullOrEmpty(sceneDate) && DateTime.TryParse(sceneDate, out var parsedDate))
+            if (!string.IsNullOrEmpty(sceneDate) && DateParser.TryParseInvariant(sceneDate, out var parsedDate))
             {
                 movie.PremiereDate = parsedDate;
                 movie.ProductionYear = parsedDate.Year;
@@ -163,9 +156,9 @@ namespace PhoenixAdult.Sites
                 {
                     string actorName = actor.InnerText.Trim();
                     string modelURL = actor.GetAttributeValue("href", string.Empty);
-                    var actorPageElements = await HTML.ElementFromURL(modelURL, cancellationToken);
+                    var actorPageElements = await Fetcher.Html(modelURL, cancellationToken);
                     string actorPhotoURL = actorPageElements?.SelectSingleNode("//img[@class='img-responsive']")?.GetAttributeValue("src", string.Empty);
-                    ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actorName, ImageUrl = actorPhotoURL, Type = PersonKind.Actor });
+                    ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actorName, ImageUrl = actorPhotoURL, Type = PlatformAdapter.Actor });
                 }
             }
 
@@ -177,7 +170,7 @@ namespace PhoenixAdult.Sites
             var result = new List<RemoteImageInfo>();
             string sceneURL = Helper.Decode(sceneID[0].Split('|')[0]);
 
-            var detailsPageElements = await HTML.ElementFromURL(sceneURL, cancellationToken);
+            var detailsPageElements = await Fetcher.Html(sceneURL, cancellationToken);
             if (detailsPageElements == null)
             {
                 return result;

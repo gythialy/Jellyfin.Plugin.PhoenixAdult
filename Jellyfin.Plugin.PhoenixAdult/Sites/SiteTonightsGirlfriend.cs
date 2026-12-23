@@ -14,7 +14,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class SiteTonightsGirlfriend : IProviderBase
+    internal class SiteTonightsGirlfriend : IProviderBase
     {
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
@@ -25,8 +25,8 @@ namespace PhoenixAdult.Sites
             }
 
             searchTitle = searchTitle.Replace(" ", "+", StringComparison.OrdinalIgnoreCase);
-            var url = Helper.GetSearchSearchURL(siteNum) + searchTitle;
-            var data = await HTML.ElementFromURL(url, cancellationToken).ConfigureAwait(false);
+            var url = Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum)) + searchTitle;
+            var data = await Fetcher.Html(url, cancellationToken).ConfigureAwait(false);
 
             var searchResults = data.SelectNodesSafe("//div[@class='scene-thumbnail']/a");
             foreach (var searchResult in searchResults)
@@ -58,11 +58,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             if (sceneID == null)
             {
@@ -72,7 +68,7 @@ namespace PhoenixAdult.Sites
             var sceneURL = Helper.Decode(sceneID[0]);
             if (!sceneURL.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
-                sceneURL = Helper.GetSearchBaseURL(siteNum) + sceneURL;
+                sceneURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneURL;
             }
 
             var sceneDate = string.Empty;
@@ -84,7 +80,7 @@ namespace PhoenixAdult.Sites
             result.Item.ExternalId = sceneURL;
             result.Item.AddStudio("Tonight's Girlfriend");
 
-            var sceneData = await HTML.ElementFromURL(sceneURL, cancellationToken).ConfigureAwait(false);
+            var sceneData = await Fetcher.Html(sceneURL, cancellationToken).ConfigureAwait(false);
 
             var title = sceneData.SelectSingleText("//div[@id='content']//h1");
             result.Item.Name = title;
@@ -127,7 +123,7 @@ namespace PhoenixAdult.Sites
 
                 var performerURL = performerHref.Value;
                 Logger.Info($"Loading performer page: {performerURL}");
-                var performerData = await HTML.ElementFromURL(performerURL, cancellationToken).ConfigureAwait(false);
+                var performerData = await Fetcher.Html(performerURL, cancellationToken).ConfigureAwait(false);
                 var performerImage = performerData.SelectSingleNode("//div[@class='performer-details']/img");
                 if (performerImage == null)
                 {
@@ -161,10 +157,10 @@ namespace PhoenixAdult.Sites
             var sceneURL = Helper.Decode(sceneID[0]);
             if (!sceneURL.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
-                sceneURL = Helper.GetSearchBaseURL(siteNum) + sceneURL;
+                sceneURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneURL;
             }
 
-            var sceneData = await HTML.ElementFromURL(sceneURL, cancellationToken).ConfigureAwait(false);
+            var sceneData = await Fetcher.Html(sceneURL, cancellationToken).ConfigureAwait(false);
 
             var poster = sceneData.SelectSingleNode("//div[@class='scenepage-video']//picture//img[@class='playcard']");
             if (poster == null)

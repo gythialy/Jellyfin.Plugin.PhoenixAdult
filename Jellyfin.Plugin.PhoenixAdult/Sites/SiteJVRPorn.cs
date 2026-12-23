@@ -5,9 +5,6 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using HtmlAgilityPack;
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Providers;
@@ -19,7 +16,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class SiteJVRPorn : IProviderBase
+    internal class SiteJVRPorn : IProviderBase
     {
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
@@ -34,7 +31,7 @@ namespace PhoenixAdult.Sites
             var searchResults = new List<string>();
             if (sceneId != null)
             {
-                searchResults.Add($"{Helper.GetSearchSearchURL(siteNum)}{sceneId}");
+                searchResults.Add($"{Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum))}{sceneId}");
             }
 
             if (!string.IsNullOrEmpty(searchTitle))
@@ -55,7 +52,7 @@ namespace PhoenixAdult.Sites
                     result.Add(new RemoteSearchResult
                     {
                         ProviderIds = { { Plugin.Instance.Name, $"{curId}|{releaseDate}" } },
-                        Name = $"{titleNoFormatting} [{Helper.GetSearchSiteName(siteNum)}]",
+                        Name = $"{titleNoFormatting} [{Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum))}]",
                         SearchProviderName = Plugin.Instance.Name,
                     });
                 }
@@ -66,17 +63,13 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             string[] providerIds = sceneID[0].Split('|');
             string sceneUrl = Helper.Decode(providerIds[0]);
             if (!sceneUrl.StartsWith("http"))
             {
-                sceneUrl = Helper.GetSearchBaseURL(siteNum) + sceneUrl;
+                sceneUrl = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneUrl;
             }
 
             string sceneDate = providerIds.Length > 1 ? providerIds[1] : null;
@@ -94,9 +87,9 @@ namespace PhoenixAdult.Sites
             movie.Name = detailsPageElements.SelectSingleNode("//h1")?.InnerText.Trim();
             movie.Overview = detailsPageElements.SelectSingleNode("//pre")?.InnerText.Trim();
             movie.AddStudio("JVR Porn");
-            movie.AddStudio(Helper.GetSearchSiteName(siteNum));
+            movie.AddStudio(Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum)));
 
-            if (!string.IsNullOrEmpty(sceneDate) && DateTime.TryParse(sceneDate, out var parsedDate))
+            if (!string.IsNullOrEmpty(sceneDate) && DateParser.TryParseInvariant(sceneDate, out var parsedDate))
             {
                 movie.PremiereDate = parsedDate;
                 movie.ProductionYear = parsedDate.Year;
@@ -116,7 +109,7 @@ namespace PhoenixAdult.Sites
             {
                 foreach (var actor in actorNodes)
                 {
-                    ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actor.InnerText.Trim(), Type = PersonKind.Actor });
+                    ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actor.InnerText.Trim(), Type = PlatformAdapter.Actor });
                 }
             }
 
@@ -129,7 +122,7 @@ namespace PhoenixAdult.Sites
             string sceneUrl = Helper.Decode(sceneID[0].Split('|')[0]);
             if (!sceneUrl.StartsWith("http"))
             {
-                sceneUrl = Helper.GetSearchBaseURL(siteNum) + sceneUrl;
+                sceneUrl = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneUrl;
             }
 
             var httpResult = await HTTP.Request(sceneUrl, HttpMethod.Get, cancellationToken);
@@ -148,7 +141,7 @@ namespace PhoenixAdult.Sites
                     string imageUrl = img.GetAttributeValue("href", string.Empty) ?? img.GetAttributeValue("cover-image", string.Empty);
                     if (!imageUrl.StartsWith("http"))
                     {
-                        imageUrl = Helper.GetSearchBaseURL(siteNum) + imageUrl;
+                        imageUrl = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + imageUrl;
                     }
 
                     images.Add(new RemoteImageInfo { Url = imageUrl });

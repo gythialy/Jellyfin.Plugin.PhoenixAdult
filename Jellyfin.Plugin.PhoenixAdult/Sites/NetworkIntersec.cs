@@ -5,9 +5,6 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using HtmlAgilityPack;
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Providers;
@@ -19,12 +16,12 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class NetworkIntersec : IProviderBase
+    internal class NetworkIntersec : IProviderBase
     {
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
             var result = new List<RemoteSearchResult>();
-            string searchUrl = Helper.GetSearchSearchURL(siteNum) + Uri.EscapeDataString(searchTitle);
+            string searchUrl = Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum)) + Uri.EscapeDataString(searchTitle);
             var httpResult = await HTTP.Request(searchUrl, HttpMethod.Get, cancellationToken);
             if (!httpResult.IsOK)
             {
@@ -44,13 +41,13 @@ namespace PhoenixAdult.Sites
 
                     if (!string.IsNullOrEmpty(sceneHref))
                     {
-                        curId = Helper.Encode(new Uri(new Uri(Helper.GetSearchBaseURL(siteNum)), sceneHref).ToString());
+                        curId = Helper.Encode(new Uri(new Uri(Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))), sceneHref).ToString());
                     }
 
                     string titleNoFormatting = node.SelectSingleNode(".//div[@class='has-text-weight-bold']")?.InnerText;
                     string releaseDate = string.Empty;
                     var dateNode = node.SelectSingleNode(".//span[contains(@class, 'tag')]");
-                    if (dateNode != null && DateTime.TryParse(dateNode.InnerText, out var parsedDate))
+                    if (dateNode != null && DateParser.TryParseInvariant(dateNode.InnerText, out var parsedDate))
                     {
                         releaseDate = parsedDate.ToString("yyyy-MM-dd");
                     }
@@ -59,7 +56,7 @@ namespace PhoenixAdult.Sites
                     result.Add(new RemoteSearchResult
                     {
                         ProviderIds = { { Plugin.Instance.Name, $"{curId}|{scenePoster}" } },
-                        Name = $"{titleNoFormatting} [Intersec/{Helper.GetSearchSiteName(siteNum)}] {releaseDate}",
+                        Name = $"{titleNoFormatting} [Intersec/{Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum))}] {releaseDate}",
                         SearchProviderName = Plugin.Instance.Name,
                     });
                 }
@@ -70,11 +67,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             string[] providerIds = sceneID[0].Split('|');
             string decodedScene = Helper.Decode(providerIds[0]);
@@ -82,7 +75,7 @@ namespace PhoenixAdult.Sites
             // Accept both id shapes: absolute URL and relative path (old cache, add /iod/).
             string sceneUrl = decodedScene.StartsWith("http", StringComparison.OrdinalIgnoreCase)
                 ? decodedScene
-                : $"{Helper.GetSearchBaseURL(siteNum)}/iod/{decodedScene}";
+                : $"{Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))}/iod/{decodedScene}";
 
             var httpResult = await HTTP.Request(sceneUrl, HttpMethod.Get, cancellationToken);
             if (!httpResult.IsOK)
@@ -143,7 +136,7 @@ namespace PhoenixAdult.Sites
             movie.AddStudio(tagline);
 
             var dateNode = detailsPageElements.SelectSingleNode("//div[contains(@class, 'has-text-white-ter')][1]//span[contains(@class, 'is-dark')][1]");
-            if (dateNode != null && DateTime.TryParse(dateNode.InnerText, out var parsedDate))
+            if (dateNode != null && DateParser.TryParseInvariant(dateNode.InnerText, out var parsedDate))
             {
                 movie.PremiereDate = parsedDate;
                 movie.ProductionYear = parsedDate.Year;
@@ -170,7 +163,7 @@ namespace PhoenixAdult.Sites
 
                 foreach (var actor in actorNodes)
                 {
-                    ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actor.InnerText, Type = PersonKind.Actor });
+                    ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actor.InnerText, Type = PlatformAdapter.Actor });
                 }
             }
 
@@ -186,7 +179,7 @@ namespace PhoenixAdult.Sites
             // Accept both id shapes: absolute URL and relative path (old cache, add /iod/).
             string sceneUrl = decodedScene.StartsWith("http", StringComparison.OrdinalIgnoreCase)
                 ? decodedScene
-                : $"{Helper.GetSearchBaseURL(siteNum)}/iod/{decodedScene}";
+                : $"{Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))}/iod/{decodedScene}";
 
             string scenePoster = Helper.Decode(providerIds[1]);
             images.Add(new RemoteImageInfo { Url = scenePoster });

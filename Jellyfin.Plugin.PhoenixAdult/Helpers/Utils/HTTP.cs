@@ -23,9 +23,47 @@ namespace PhoenixAdult.Helpers.Utils
         private const int DefaultMaxRedirects = 5;
         private const int CopyBufferSize = 80 * 1024;
 
-        static HTTP()
+        private static readonly object InitLock = new object();
+
+        private static volatile bool initialized;
+
+        private static HttpClient http;
+
+        private static HttpClient imageProxyClient;
+
+        private static SocketsHttpHandler imageProxyHandler;
+
+        // A reset can clear the field right after EnsureInitialized() saw the flag.
+        private static HttpClient Reinitialize()
         {
-            var configuration = Plugin.Instance.Configuration;
+            Reset();
+            EnsureInitialized();
+            return http;
+        }
+
+        private static void EnsureInitialized()
+        {
+            if (initialized)
+            {
+                return;
+            }
+
+            lock (InitLock)
+            {
+                if (initialized)
+                {
+                    return;
+                }
+
+                Initialize(Plugin.Instance.Configuration);
+                initialized = true;
+            }
+        }
+
+        private static void Initialize(PluginConfiguration configuration)
+        {
+            CloudflareHandler = null;
+            CacheHandler = null;
             if (!string.IsNullOrEmpty(configuration.FlareSolverrURL))
             {
                 CloudflareHandler = new ClearanceHandler(configuration.FlareSolverrURL)
@@ -65,21 +103,96 @@ namespace PhoenixAdult.Helpers.Utils
             if (CloudflareHandler != null)
             {
                 CloudflareHandler.InnerHandler = CacheHandler != null ? (HttpMessageHandler)CacheHandler : HttpHandler;
-                Http = new HttpClient(CloudflareHandler);
+                http = new HttpClient(CloudflareHandler);
             }
             else
             {
-                Http = new HttpClient(CacheHandler != null ? (HttpMessageHandler)CacheHandler : HttpHandler);
+                http = new HttpClient(CacheHandler != null ? (HttpMessageHandler)CacheHandler : HttpHandler);
             }
 
             // The anonymous image path must see every redirect and never use ClearanceHandler's
             // synchronous response pre-read or independent FlareSolverr fetch path.
-            ImageProxyClient = CreateImageProxyClient(ImageProxyHandler);
+            imageProxyClient = CreateImageProxyClient(imageProxyHandler);
 
-            Http.Timeout = TimeSpan.FromSeconds(DefaultTimeoutSeconds);
+            http.Timeout = TimeSpan.FromSeconds(DefaultTimeoutSeconds);
         }
 
-        internal static IWebProxy ProxyInternal => Proxy;
+        /// <summary>
+        /// Rebuild the clients from the current configuration (proxy, FlareSolverr, caching)
+        /// instead of requiring a server restart.
+        /// </summary>
+        internal static void Reset()
+        {
+            HttpClient oldHttp, oldImageClient;
+            HttpMessageHandler[] oldHandlers;
+            lock (InitLock)
+            {
+                // Swap the references out first: a concurrent caller sees null and re-initialises
+                // instead of a half-disposed client.
+                oldHttp = http;
+                oldImageClient = imageProxyClient;
+                oldHandlers = new HttpMessageHandler[] { HttpHandler, imageProxyHandler, CacheHandler, CloudflareHandler };
+                http = null;
+                imageProxyClient = null;
+                HttpHandler = null;
+                imageProxyHandler = null;
+                CacheHandler = null;
+                CloudflareHandler = null;
+                Proxy = null;
+                initialized = false;
+            }
+
+            // Dispose outside the lock; each client also owns part of the handler chain,
+            // and disposing a handler twice is safe for the BCL handlers.
+            oldHttp?.Dispose();
+            oldImageClient?.Dispose();
+            foreach (var handler in oldHandlers)
+            {
+                handler?.Dispose();
+            }
+        }
+
+        /// <summary>The main client; tests replace it to replay recorded traffic.</summary>
+        internal static HttpClient Client
+        {
+            get => Http;
+            set => Http = value;
+        }
+
+        // Test hook: a handler that wraps every outbound message (recording/replay in the test project).
+        internal static HttpMessageHandler Interceptor { get; set; }
+
+        /// <summary>
+        /// A client for code that needs its own (search, captcha, FlareSolverr), sharing the
+        /// process handler so tests can replay recorded traffic.
+        /// </summary>
+        /// <returns>The client; the caller owns it.</returns>
+        internal static HttpClient CreateClient(TimeSpan timeout)
+        {
+            // Fall back to a plain transport when nothing intercepts (production outside tests).
+            var handler = CreateInterceptableHandler(new HttpClientHandler()) ?? new HttpClientHandler();
+            return new HttpClient(handler)
+            {
+                Timeout = timeout,
+            };
+        }
+
+        /// <summary>
+        /// Wrap a handler so requests pass through <see cref="Interceptor"/> when one is installed.
+        /// </summary>
+        /// <param name="inner">The handler that would send the request.</param>
+        /// <returns>The wrapped handler, or the original when no interceptor is set.</returns>
+        internal static HttpMessageHandler CreateInterceptableHandler(HttpMessageHandler inner)
+            => Interceptor == null || inner == null ? inner : new InterceptingHandler(inner, Interceptor);
+
+        internal static IWebProxy ProxyInternal
+        {
+            get
+            {
+                EnsureInitialized();
+                return Proxy;
+            }
+        }
 
         private static ClearanceHandler CloudflareHandler { get; set; }
 
@@ -89,13 +202,50 @@ namespace PhoenixAdult.Helpers.Utils
 
         private static HttpClientHandler HttpHandler { get; set; }
 
-        private static SocketsHttpHandler ImageProxyHandler { get; set; }
+        private static SocketsHttpHandler ImageProxyHandler
+        {
+            get
+            {
+                EnsureInitialized();
+                return imageProxyHandler;
+            }
+
+            set
+            {
+                imageProxyHandler = value;
+            }
+        }
 
         private static InMemoryCacheHandler CacheHandler { get; set; }
 
-        private static HttpClient Http { get; set; }
+        // Reading the client initialises it from the current configuration, so a reset is picked up here.
+        private static HttpClient Http
+        {
+            get
+            {
+                EnsureInitialized();
+                return http ?? Reinitialize();
+            }
 
-        private static HttpClient ImageProxyClient { get; set; }
+            set
+            {
+                http = value;
+            }
+        }
+
+        private static HttpClient ImageProxyClient
+        {
+            get
+            {
+                EnsureInitialized();
+                return imageProxyClient ?? Reinitialize();
+            }
+
+            set
+            {
+                imageProxyClient = value;
+            }
+        }
 
         public static string GetUserAgent()
             => "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/110.0.0.0 Safari/537.36";
@@ -163,6 +313,8 @@ namespace PhoenixAdult.Helpers.Utils
             {
                 throw new ImageProxyUnavailableException();
             }
+
+            EnsureInitialized();
 
             return RequestCore(
                 url,
@@ -516,6 +668,34 @@ namespace PhoenixAdult.Helpers.Utils
             public void Dispose()
             {
                 this.ContentStream?.Dispose();
+            }
+        }
+
+        private sealed class InterceptingHandler : HttpMessageHandler
+        {
+            private readonly HttpMessageInvoker interceptor;
+
+            public InterceptingHandler(HttpMessageHandler inner, HttpMessageHandler interceptor)
+            {
+                // The interceptor owns the whole exchange in test mode (it never touches the network);
+                // inner is kept so its lifetime stays with the caller.
+                _ = inner;
+                this.interceptor = new HttpMessageInvoker(interceptor, disposeHandler: false);
+            }
+
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            {
+                return this.interceptor.SendAsync(request, cancellationToken);
+            }
+
+            protected override void Dispose(bool disposing)
+            {
+                if (disposing)
+                {
+                    this.interceptor.Dispose();
+                }
+
+                base.Dispose(disposing);
             }
         }
 

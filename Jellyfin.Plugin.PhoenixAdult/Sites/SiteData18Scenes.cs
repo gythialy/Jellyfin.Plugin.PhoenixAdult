@@ -6,9 +6,6 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using HtmlAgilityPack;
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Providers;
@@ -20,7 +17,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class SiteData18Scenes : IProviderBase
+    internal class SiteData18Scenes : IProviderBase
     {
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
@@ -35,11 +32,11 @@ namespace PhoenixAdult.Sites
             {
                 sceneID = parts[0];
                 searchTitle = searchTitle.Replace(sceneID, string.Empty).Trim();
-                searchResults.Add($"{Helper.GetSearchBaseURL(siteNum)}/scenes/{sceneID}");
+                searchResults.Add($"{Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))}/scenes/{sceneID}");
             }
 
             string encodedTitle = searchTitle.Replace("'", string.Empty).Replace(",", string.Empty).Replace("& ", string.Empty);
-            string searchUrl = $"{Helper.GetSearchSearchURL(siteNum)}{encodedTitle}&key2={encodedTitle}&next=1&page=0";
+            string searchUrl = $"{Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum))}{encodedTitle}&key2={encodedTitle}&next=1&page=0";
             var req = await HTTP.Request(searchUrl, cancellationToken, new Dictionary<string, string> { { "Referer", "https://www.data18.com" } }, new Dictionary<string, string> { { "data_user_captcha", "1" } });
             var searchPageElements = HTML.ElementFromString(req.Content);
 
@@ -75,7 +72,7 @@ namespace PhoenixAdult.Sites
 
                 if (numSearchPages > 1 && i + 1 != numSearchPages)
                 {
-                    searchUrl = $"{Helper.GetSearchSearchURL(siteNum)}{encodedTitle}&key2={encodedTitle}&next=1&page={i + 1}";
+                    searchUrl = $"{Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum))}{encodedTitle}&key2={encodedTitle}&next=1&page={i + 1}";
                     req = await HTTP.Request(searchUrl, cancellationToken, new Dictionary<string, string> { { "Referer", "https://www.data18.com" } }, new Dictionary<string, string> { { "data_user_captcha", "1" } });
                     searchPageElements = HTML.ElementFromString(req.Content);
                 }
@@ -93,7 +90,7 @@ namespace PhoenixAdult.Sites
 
             foreach (var sceneURL in searchResults)
             {
-                var detailsPageElements = await HTML.ElementFromURL(sceneURL, cancellationToken, new Dictionary<string, string> { { "Referer", "https://www.data18.com" } }, new Dictionary<string, string> { { "data_user_captcha", "1" } });
+                var detailsPageElements = await Fetcher.Html(sceneURL, cancellationToken, new Dictionary<string, string> { { "Referer", "https://www.data18.com" } }, new Dictionary<string, string> { { "data_user_captcha", "1" } });
                 if (detailsPageElements == null)
                 {
                     continue;
@@ -116,12 +113,12 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem> { Item = new Movie(), People = new List<PersonInfo>() };
+            var result = SceneResult.EmptyMetadata();
             string[] providerIds = sceneID[0].Split('|');
             string sceneURL = Helper.Decode(providerIds[0]);
             string sceneDate = providerIds.Length > 1 ? providerIds[1] : null;
 
-            var detailsPageElements = await HTML.ElementFromURL(sceneURL, cancellationToken, new Dictionary<string, string> { { "Referer", "https://www.data18.com" } }, new Dictionary<string, string> { { "data_user_captcha", "1" } });
+            var detailsPageElements = await Fetcher.Html(sceneURL, cancellationToken, new Dictionary<string, string> { { "Referer", "https://www.data18.com" } }, new Dictionary<string, string> { { "data_user_captcha", "1" } });
             if (detailsPageElements == null)
             {
                 return result;
@@ -150,7 +147,7 @@ namespace PhoenixAdult.Sites
             string date = dateNode?.InnerText.Replace("Release date:", string.Empty).Replace(", more updates...\n[Nav X]", string.Empty).Replace("* Movie Release", string.Empty).Trim() ?? sceneDate;
             if (!string.IsNullOrEmpty(date))
             {
-                if (DateTime.TryParse(date, out var parsedDate))
+                if (DateParser.TryParseInvariant(date, out var parsedDate))
                 {
                     movie.PremiereDate = parsedDate;
                     movie.ProductionYear = parsedDate.Year;
@@ -171,7 +168,7 @@ namespace PhoenixAdult.Sites
             {
                 foreach (var actor in actorNodes)
                 {
-                    ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actor.GetAttributeValue("alt", actor.InnerText).Trim(), ImageUrl = actor.GetAttributeValue("data-src", string.Empty), Type = PersonKind.Actor });
+                    ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actor.GetAttributeValue("alt", actor.InnerText).Trim(), ImageUrl = actor.GetAttributeValue("data-src", string.Empty), Type = PlatformAdapter.Actor });
                 }
             }
 
@@ -182,7 +179,7 @@ namespace PhoenixAdult.Sites
         {
             var result = new List<RemoteImageInfo>();
             string sceneURL = Helper.Decode(sceneID[0].Split('|')[0]);
-            var detailsPageElements = await HTML.ElementFromURL(sceneURL, cancellationToken, new Dictionary<string, string> { { "Referer", "https://www.data18.com" } }, new Dictionary<string, string> { { "data_user_captcha", "1" } });
+            var detailsPageElements = await Fetcher.Html(sceneURL, cancellationToken, new Dictionary<string, string> { { "Referer", "https://www.data18.com" } }, new Dictionary<string, string> { { "data_user_captcha", "1" } });
             if (detailsPageElements == null)
             {
                 return result;
@@ -204,8 +201,8 @@ namespace PhoenixAdult.Sites
                 foreach (var gallery in galleries)
                 {
                     string galleryID = gallery.GetAttributeValue("id", string.Empty).Replace("gallery", string.Empty);
-                    string photoViewerURL = $"{Helper.GetSearchBaseURL(siteNum)}/sys/media_photos.php?s={id[0]}&scene={id.Substring(1)}&pic={galleryID}";
-                    var photoPageElements = await HTML.ElementFromURL(photoViewerURL, cancellationToken);
+                    string photoViewerURL = $"{Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))}/sys/media_photos.php?s={id[0]}&scene={id.Substring(1)}&pic={galleryID}";
+                    var photoPageElements = await Fetcher.Html(photoViewerURL, cancellationToken);
                     if (photoPageElements != null)
                     {
                         imageNodes = photoPageElements.SelectNodes("//img[@id='photoimg']/@src | //img[contains(@src, 'th8')]/@src | //img[contains(@data-original, 'th8')]/@data-original");

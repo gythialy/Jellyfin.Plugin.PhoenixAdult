@@ -6,9 +6,6 @@ using System.Net.Http;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Providers;
@@ -20,7 +17,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class SiteWatch4Beauty : IProviderBase
+    internal class SiteWatch4Beauty : IProviderBase
     {
         private const string BaseUrl = "https://www.watch4beauty.com";
 
@@ -87,7 +84,7 @@ namespace PhoenixAdult.Sites
                         var res = new RemoteSearchResult
                         {
                             ProviderIds = { { Plugin.Instance.Name, curID } },
-                            Name = $"{title} [{Helper.GetSearchSiteName(siteNum)}] {releaseDate}".Trim(),
+                            Name = $"{title} [{Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum))}] {releaseDate}".Trim(),
                             PremiereDate = parsedDate,
                             SearchProviderName = Plugin.Instance.Name,
                         };
@@ -101,7 +98,7 @@ namespace PhoenixAdult.Sites
                         result.Add(res);
                     }
                 }
-                catch (Exception)
+                catch (Exception) when (!cancellationToken.IsCancellationRequested)
                 {
                     // One failing model does not affect the others.
                 }
@@ -112,11 +109,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             if (sceneID == null || sceneID.Length == 0)
             {
@@ -197,11 +190,11 @@ namespace PhoenixAdult.Sites
                     result.AddPerson(new PersonInfo
                     {
                         Name = actorName,
-                        Type = PersonKind.Actor,
+                        Type = PlatformAdapter.Actor,
                     });
                 }
             }
-            catch (Exception)
+            catch (Exception) when (!cancellationToken.IsCancellationRequested)
             {
                 return result;
             }
@@ -250,7 +243,7 @@ namespace PhoenixAdult.Sites
                     });
                 }
             }
-            catch (Exception)
+            catch (Exception) when (!cancellationToken.IsCancellationRequested)
             {
             }
 
@@ -312,8 +305,9 @@ namespace PhoenixAdult.Sites
                     result.Add(prop.Name);
                 }
             }
-            catch (Exception)
+            catch (Exception e) when (e is Newtonsoft.Json.JsonException or ArgumentOutOfRangeException)
             {
+                // No parsable state block: keep what was collected so far.
             }
 
             return result;

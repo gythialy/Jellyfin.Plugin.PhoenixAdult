@@ -5,9 +5,6 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using HtmlAgilityPack;
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Providers;
@@ -19,7 +16,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class NetworkPureCFNM : IProviderBase
+    internal class NetworkPureCFNM : IProviderBase
     {
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
@@ -37,7 +34,7 @@ namespace PhoenixAdult.Sites
                 sceneTitle = string.Join(" ", searchTitle.Split(' ').Skip(1));
             }
 
-            string url = $"{Helper.GetSearchSearchURL(siteNum)}{modelId}.html";
+            string url = $"{Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum))}{modelId}.html";
             var httpResult = await HTTP.Request(url, HttpMethod.Get, cancellationToken);
             if (!httpResult.IsOK)
             {
@@ -54,7 +51,7 @@ namespace PhoenixAdult.Sites
                     string description = node.SelectSingleNode(".//span[@class='latest_update_description']")?.InnerText.Trim();
                     string releaseDate = string.Empty;
                     var dateNode = node.SelectSingleNode(".//span[@class='update_date']");
-                    if (dateNode != null && DateTime.TryParse(dateNode.InnerText.Trim(), out var parsedDate))
+                    if (dateNode != null && DateParser.TryParseInvariant(dateNode.InnerText.Trim(), out var parsedDate))
                     {
                         releaseDate = parsedDate.ToString("yyyy-MM-dd");
                     }
@@ -65,10 +62,10 @@ namespace PhoenixAdult.Sites
                     string poster = node.SelectSingleNode(".//div[@class='update_image']/a/img")?.GetAttributeValue("src", string.Empty);
                     if (string.IsNullOrEmpty(poster))
                     {
-                        poster = Helper.GetImageURL(node, Helper.GetSearchBaseURL(siteNum)) ?? string.Empty;
+                        poster = Helper.GetImageURL(node, Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))) ?? string.Empty;
                     }
 
-                    string subSite = Helper.GetSearchSiteName(siteNum);
+                    string subSite = Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum));
 
                     string curId = Helper.Encode(titleNoFormatting);
                     string descriptionId = Helper.Encode(description);
@@ -89,11 +86,7 @@ namespace PhoenixAdult.Sites
 
         public Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             string[] providerIds = sceneID[0].Split('|');
             string sceneTitle = Helper.Decode(providerIds[0]);
@@ -106,10 +99,10 @@ namespace PhoenixAdult.Sites
             movie.Overview = sceneDescription;
             movie.AddStudio("PureCFNM");
 
-            string tagline = Helper.GetSearchSiteName(siteNum);
+            string tagline = Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum));
             movie.AddStudio(tagline);
 
-            string subSite = Helper.GetSearchSiteName(siteNum).ToLower();
+            string subSite = Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum)).ToLower();
             if (subSite == "amateurcfnm")
             {
                 movie.AddGenre("CFNM");
@@ -141,7 +134,7 @@ namespace PhoenixAdult.Sites
                 movie.AddGenre("CFNM");
             }
 
-            if (DateTime.TryParse(sceneDate, out var parsedDate))
+            if (DateParser.TryParseInvariant(sceneDate, out var parsedDate))
             {
                 movie.PremiereDate = parsedDate;
                 movie.ProductionYear = parsedDate.Year;
@@ -167,7 +160,7 @@ namespace PhoenixAdult.Sites
 
                 foreach (var actor in actors)
                 {
-                    ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actor.Trim(), Type = PersonKind.Actor });
+                    ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actor.Trim(), Type = PlatformAdapter.Actor });
                 }
             }
 

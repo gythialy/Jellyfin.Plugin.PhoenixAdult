@@ -15,23 +15,24 @@ using MediaBrowser.Model.Providers;
 using PhoenixAdult.Helpers;
 using PhoenixAdult.Helpers.Utils;
 
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
-
 namespace PhoenixAdult.Sites
 {
     /// <summary>
     /// MadouQu is a Chinese site; the scene id is the slug and the meta tags carry code, title,
     /// actress, cover and release date, which is steadier than parsing the body.
     /// </summary>
-    public class SiteMadouQu : IProviderBase
+    internal class SiteMadouQu : IProviderBase
     {
-        private static readonly Regex NumberRegex = new Regex(@"番[號号][：:]\s*([^\s]+)", RegexOptions.CultureInvariant);
+        // The image CDN moved from md.hm1225.cyou to img.madouqu.com; old meta tags still
+        // point at the retired host, which now redirects to an HTML parking page.
+        private const string LegacyImageHost = "https://md.hm1225.cyou";
+        private const string ImageHost = "https://img.madouqu.com";
 
-        private static readonly Regex TitleRegex = new Regex(@"片名[：:]\s*(.+?)(?=\s+[^\s：:]{1,10}[：:]|$)", RegexOptions.CultureInvariant);
+        private static readonly Regex NumberRegex = new Regex(@"番[號号][：:]\s*([^\s]+)", RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
-        private static readonly Regex ActressRegex = new Regex(@"女郎[：:]\s*(.+?)(?=\s+[^\s：:]{1,10}[：:]|$)", RegexOptions.CultureInvariant);
+        private static readonly Regex TitleRegex = new Regex(@"片名[：:]\s*(.+?)(?=\s+[^\s：:]{1,10}[：:]|$)", RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+        private static readonly Regex ActressRegex = new Regex(@"女郎[：:]\s*(.+?)(?=\s+[^\s：:]{1,10}[：:]|$)", RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
         /// <summary>
         /// Code shapes (MD-0218 / MD0218 / MD_0334 / MD 0218). Titles mix them and WordPress does not
@@ -49,7 +50,7 @@ namespace PhoenixAdult.Sites
                 return result;
             }
 
-            var searchUrl = Helper.GetSearchSearchURL(siteNum);
+            var searchUrl = Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum));
             var seenIds = new HashSet<string>(StringComparer.Ordinal);
             foreach (var variant in GetSearchVariants(searchTitle))
             {
@@ -76,11 +77,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             if (sceneID == null || sceneID.Length == 0)
             {
@@ -90,7 +87,7 @@ namespace PhoenixAdult.Sites
             var sceneURL = Helper.Decode(sceneID[0]);
             if (!sceneURL.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
-                sceneURL = Helper.GetSearchBaseURL(siteNum) + sceneURL;
+                sceneURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneURL;
             }
 
             var sceneData = await Fetcher.Html(sceneURL, cancellationToken).ConfigureAwait(false);
@@ -126,14 +123,20 @@ namespace PhoenixAdult.Sites
                 result.Item.OriginalTitle = number;
             }
 
-            var cover = sceneData.SelectSingleText("//meta[@property='og:image']/@content");
+            var cover = CurrentCoverUrl(sceneData.SelectSingleText("//meta[@property='og:image']/@content"));
             if (!string.IsNullOrEmpty(cover))
             {
                 result.Item.SetImage(new ItemImageInfo { Path = cover, Type = ImageType.Primary }, 0);
             }
 
+            // The meta tag is gone on current pages; the first <time> before the title is the release date.
             var publishedAt = sceneData.SelectSingleText("//meta[@property='article:published_time']/@content");
-            if (DateTime.TryParse(publishedAt, CultureInfo.InvariantCulture, DateTimeStyles.None, out var releaseDate))
+            if (string.IsNullOrEmpty(publishedAt))
+            {
+                publishedAt = sceneData.SelectSingleText("//h1/preceding::time[1]/@datetime");
+            }
+
+            if (DateParser.TryParseInvariant(publishedAt, out var releaseDate))
             {
                 result.Item.PremiereDate = releaseDate;
             }
@@ -152,12 +155,17 @@ namespace PhoenixAdult.Sites
                 var name = actress.Trim();
                 if (!string.IsNullOrEmpty(name))
                 {
-                    ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = name, Type = PersonKind.Actor });
+                    ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = name, Type = PlatformAdapter.Actor });
                 }
             }
 
             return result;
         }
+
+        private static string CurrentCoverUrl(string cover)
+            => string.IsNullOrEmpty(cover) || !cover.StartsWith(LegacyImageHost, StringComparison.OrdinalIgnoreCase)
+                ? cover
+                : ImageHost + cover.Substring(LegacyImageHost.Length);
 
         public async Task<IEnumerable<RemoteImageInfo>> GetImages(int[] siteNum, string[] sceneID, BaseItem item, CancellationToken cancellationToken)
         {
@@ -170,11 +178,11 @@ namespace PhoenixAdult.Sites
             var sceneURL = Helper.Decode(sceneID[0]);
             if (!sceneURL.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
-                sceneURL = Helper.GetSearchBaseURL(siteNum) + sceneURL;
+                sceneURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneURL;
             }
 
             var sceneData = await Fetcher.Html(sceneURL, cancellationToken).ConfigureAwait(false);
-            var cover = sceneData.SelectSingleText("//meta[@property='og:image']/@content");
+            var cover = CurrentCoverUrl(sceneData.SelectSingleText("//meta[@property='og:image']/@content"));
             if (!string.IsNullOrEmpty(cover))
             {
                 result.Add(new RemoteImageInfo { Type = ImageType.Primary, Url = cover });

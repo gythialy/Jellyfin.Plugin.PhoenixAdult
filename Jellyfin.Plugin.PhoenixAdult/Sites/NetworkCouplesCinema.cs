@@ -6,9 +6,6 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using HtmlAgilityPack;
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Providers;
@@ -20,7 +17,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class NetworkCouplesCinema : IProviderBase
+    internal class NetworkCouplesCinema : IProviderBase
     {
         private readonly Dictionary<string, string> cookies = new Dictionary<string, string> { { "WarningModal", "true" } };
 
@@ -36,7 +33,7 @@ namespace PhoenixAdult.Sites
 
             if (sceneId != null)
             {
-                string sceneUrl = $"{Helper.GetSearchBaseURL(siteNum)}/post/details/{sceneId}";
+                string sceneUrl = $"{Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))}/post/details/{sceneId}";
                 var httpResult = await HTTP.Request(sceneUrl, HttpMethod.Get, cancellationToken, cookies: this.cookies);
                 if (httpResult.IsOK)
                 {
@@ -54,7 +51,7 @@ namespace PhoenixAdult.Sites
             }
             else
             {
-                string searchUrl = Helper.GetSearchSearchURL(siteNum) + searchTitle.Replace(" ", "+");
+                string searchUrl = Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum)) + searchTitle.Replace(" ", "+");
                 bool hasNextPage = true;
                 while (hasNextPage)
                 {
@@ -101,7 +98,7 @@ namespace PhoenixAdult.Sites
                         {
                             if (!nextPageLink.StartsWith("http"))
                             {
-                                nextPageLink = new Uri(new Uri(Helper.GetSearchBaseURL(siteNum)), nextPageLink).ToString();
+                                nextPageLink = new Uri(new Uri(Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))), nextPageLink).ToString();
                             }
 
                             if (nextPageLink != searchUrl)
@@ -119,17 +116,13 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             string[] providerIds = sceneID[0].Split('|');
             string sceneUrl = Helper.Decode(providerIds[0]);
             if (!sceneUrl.StartsWith("http"))
             {
-                sceneUrl = Helper.GetSearchBaseURL(siteNum) + sceneUrl;
+                sceneUrl = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneUrl;
             }
 
             var httpResult = await HTTP.Request(sceneUrl, HttpMethod.Get, cancellationToken, cookies: this.cookies);
@@ -154,7 +147,7 @@ namespace PhoenixAdult.Sites
             {
                 foreach (var actor in actorNodes)
                 {
-                    ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actor.InnerText.Trim(), Type = PersonKind.Actor });
+                    ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actor.InnerText.Trim(), Type = PlatformAdapter.Actor });
                 }
             }
 
@@ -168,7 +161,7 @@ namespace PhoenixAdult.Sites
             string sceneUrl = Helper.Decode(providerIds[0]);
             if (!sceneUrl.StartsWith("http"))
             {
-                sceneUrl = Helper.GetSearchBaseURL(siteNum) + sceneUrl;
+                sceneUrl = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneUrl;
             }
 
             var httpResult = await HTTP.Request(sceneUrl, HttpMethod.Get, cancellationToken, cookies: this.cookies);

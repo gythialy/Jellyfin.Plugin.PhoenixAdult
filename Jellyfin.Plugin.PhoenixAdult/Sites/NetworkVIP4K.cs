@@ -7,9 +7,6 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using HtmlAgilityPack;
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Providers;
@@ -21,7 +18,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class NetworkVIP4K : IProviderBase
+    internal class NetworkVIP4K : IProviderBase
     {
         private static readonly Dictionary<string, List<string>> GenresDB = new Dictionary<string, List<string>>
         {
@@ -48,7 +45,7 @@ namespace PhoenixAdult.Sites
             {
                 sceneID = parts[0];
                 searchTitle = searchTitle.Replace(sceneID, string.Empty).Trim();
-                sceneURL = $"{Helper.GetSearchBaseURL(siteNum)}/en/videos/{sceneID}";
+                sceneURL = $"{Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))}/en/videos/{sceneID}";
             }
 
             if (!string.IsNullOrEmpty(sceneURL))
@@ -63,13 +60,13 @@ namespace PhoenixAdult.Sites
                     var titleNoFormatting = titleNode != null ? Helper.ParseTitle(titleNode.InnerText.Split('|').Last().Trim(), siteNum) : string.Empty;
 
                     var siteNameNode = doc.DocumentNode.SelectSingleNode("//a[@class='player-additional__site ph_register']");
-                    var subSite = siteNameNode != null ? siteNameNode.InnerText.Trim() : Helper.GetSearchSiteName(siteNum);
+                    var subSite = siteNameNode != null ? siteNameNode.InnerText.Trim() : Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum));
 
                     var curID = Helper.Encode(sceneURL);
 
                     var dateNode = doc.DocumentNode.SelectSingleNode("//span[@class='player-additional__text']");
                     var releaseDate = string.Empty;
-                    if (dateNode != null && DateTime.TryParse(dateNode.InnerText.Trim(), out var parsedDate))
+                    if (dateNode != null && DateParser.TryParseInvariant(dateNode.InnerText.Trim(), out var parsedDate))
                     {
                         releaseDate = parsedDate.ToString("yyyy-MM-dd");
                     }
@@ -84,7 +81,7 @@ namespace PhoenixAdult.Sites
                         score -= LevenshteinDistance.Calculate(searchTitle.ToLower(), titleNoFormatting.ToLower());
                     }
 
-                    if (!subSite.Equals(Helper.GetSearchSiteName(siteNum), StringComparison.OrdinalIgnoreCase))
+                    if (!subSite.Equals(Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum)), StringComparison.OrdinalIgnoreCase))
                     {
                         score--;
                     }
@@ -108,7 +105,7 @@ namespace PhoenixAdult.Sites
             }
             else
             {
-                var searchUrl = $"{Helper.GetSearchSearchURL(siteNum)}{Uri.EscapeDataString(searchTitle)}";
+                var searchUrl = $"{Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum))}{Uri.EscapeDataString(searchTitle)}";
                 var http = await HTTP.Request(searchUrl, cancellationToken);
                 if (http.IsOK)
                 {
@@ -119,10 +116,10 @@ namespace PhoenixAdult.Sites
                     {
                         var titleNode = searchResultNode.SelectSingleNode(".//a[@class='item__title']");
                         var titleNoFormatting = titleNode != null ? Helper.ParseTitle(titleNode.InnerText.Trim(), siteNum) : string.Empty;
-                        sceneURL = $"{Helper.GetSearchBaseURL(siteNum)}{titleNode.GetAttributeValue("href", string.Empty)}";
+                        sceneURL = $"{Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))}{titleNode.GetAttributeValue("href", string.Empty)}";
 
                         var siteNameNode = searchResultNode.SelectSingleNode(".//a[@class='item__site']");
-                        var subSite = siteNameNode != null ? siteNameNode.InnerText.Trim() : Helper.GetSearchSiteName(siteNum);
+                        var subSite = siteNameNode != null ? siteNameNode.InnerText.Trim() : Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum));
 
                         var curID = Helper.Encode(sceneURL);
                         var releaseDate = searchDate.HasValue ? searchDate.Value.ToString("yyyy-MM-dd") : string.Empty;
@@ -137,7 +134,7 @@ namespace PhoenixAdult.Sites
                             score -= LevenshteinDistance.Calculate(searchTitle.ToLower(), titleNoFormatting.ToLower());
                         }
 
-                        if (!subSite.Equals(Helper.GetSearchSiteName(siteNum), StringComparison.OrdinalIgnoreCase))
+                        if (!subSite.Equals(Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum)), StringComparison.OrdinalIgnoreCase))
                         {
                             score--;
                         }
@@ -166,11 +163,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
             var movie = (Movie)result.Item;
 
             var providerIds = sceneID[0].Split('|');
@@ -211,12 +204,12 @@ namespace PhoenixAdult.Sites
             }
 
             var dateNode = doc.DocumentNode.SelectSingleNode("//span[@class='player-additional__text']");
-            if (dateNode != null && DateTime.TryParse(dateNode.InnerText.Trim(), out var parsedDate))
+            if (dateNode != null && DateParser.TryParseInvariant(dateNode.InnerText.Trim(), out var parsedDate))
             {
                 movie.PremiereDate = parsedDate;
                 movie.ProductionYear = parsedDate.Year;
             }
-            else if (!string.IsNullOrEmpty(sceneDate) && DateTime.TryParse(sceneDate, out var parsedSceneDate))
+            else if (!string.IsNullOrEmpty(sceneDate) && DateParser.TryParseInvariant(sceneDate, out var parsedSceneDate))
             {
                 movie.PremiereDate = parsedSceneDate;
                 movie.ProductionYear = parsedSceneDate.Year;
@@ -231,7 +224,7 @@ namespace PhoenixAdult.Sites
                     if (actorNameNode != null)
                     {
                         var actorName = actorNameNode.InnerText.Trim();
-                        ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actorName, Type = PersonKind.Actor });
+                        ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actorName, Type = PlatformAdapter.Actor });
                     }
                 }
             }

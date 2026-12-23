@@ -4,9 +4,6 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Providers;
@@ -19,7 +16,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class SitePornbox : IProviderBase
+    internal class SitePornbox : IProviderBase
     {
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
@@ -30,7 +27,7 @@ namespace PhoenixAdult.Sites
             if (int.TryParse(sourceID, out _))
             {
                 searchData = searchTitle.Replace(sourceID, string.Empty).Trim();
-                var sceneURL = $"{Helper.GetSearchBaseURL(siteNum)}/contents/{sourceID}";
+                var sceneURL = $"{Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))}/contents/{sourceID}";
                 var http = await HTTP.Request(sceneURL, cancellationToken);
                 if (http.IsOK)
                 {
@@ -47,7 +44,7 @@ namespace PhoenixAdult.Sites
                 }
             }
 
-            var searchURL = Helper.GetSearchSearchURL(siteNum) + searchData;
+            var searchURL = Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum)) + searchData;
             var searchHttp = await HTTP.Request(searchURL, cancellationToken);
             if (searchHttp.IsOK)
             {
@@ -63,7 +60,7 @@ namespace PhoenixAdult.Sites
                         titleNoFormatting = $"[{matchID}] {titleNoFormatting}";
                     }
 
-                    var sceneURL = $"{Helper.GetSearchBaseURL(siteNum)}/contents/{(string)searchResult["content_id"]}";
+                    var sceneURL = $"{Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))}/contents/{(string)searchResult["content_id"]}";
                     var curID = Helper.Encode(sceneURL);
                     var releaseDate = (string)searchResult["publish_date"];
 
@@ -81,11 +78,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
             var movie = (Movie)result.Item;
             var sceneURL = Helper.Decode(sceneID[0]);
             var http = await HTTP.Request(sceneURL, cancellationToken);
@@ -103,7 +96,7 @@ namespace PhoenixAdult.Sites
             var tagline = Helper.ParseTitle((string)json["studio"], siteNum);
             movie.AddStudio(tagline);
 
-            if (DateTime.TryParse((string)json["publish_date"], out var parsedDate))
+            if (DateParser.TryParseInvariant((string)json["publish_date"], out var parsedDate))
             {
                 movie.PremiereDate = parsedDate;
                 movie.ProductionYear = parsedDate.Year;
@@ -128,19 +121,19 @@ namespace PhoenixAdult.Sites
             foreach (var actor in actors)
             {
                 var actorName = (string)actor["model_name"];
-                var actorPageURL = $"{Helper.GetSearchBaseURL(siteNum)}/model/info/{(string)actor["model_id"]}";
+                var actorPageURL = $"{Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))}/model/info/{(string)actor["model_id"]}";
                 var actorHttp = await HTTP.Request(actorPageURL, cancellationToken);
                 if (actorHttp.IsOK)
                 {
                     var actorJson = JObject.Parse(actorHttp.Content);
                     var actorPhotoURL = (string)actorJson["headshot"];
-                    result.AddPerson(new PersonInfo { Name = actorName, Type = PersonKind.Actor, ImageUrl = actorPhotoURL });
+                    result.AddPerson(new PersonInfo { Name = actorName, Type = PlatformAdapter.Actor, ImageUrl = actorPhotoURL });
                 }
             }
 
             if (tagline == "Giorgio Grandi" || tagline.Contains("Giorgio's Lab"))
             {
-                result.AddPerson(new PersonInfo { Name = "Giorgio Grandi", Type = PersonKind.Director });
+                result.AddPerson(new PersonInfo { Name = "Giorgio Grandi", Type = PlatformAdapter.Director });
             }
 
             return result;

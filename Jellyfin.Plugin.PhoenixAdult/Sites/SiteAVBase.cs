@@ -22,7 +22,7 @@ namespace PhoenixAdult.Sites
     /// buildId (home page, cached two hours), search works.json?q=, detail works/{id}.json.
     /// work.work_id is the code; the detail API needs "prefix:work_id".
     /// </summary>
-    public class SiteAVBase : IProviderBase
+    internal class SiteAVBase : IProviderBase
     {
         private const string DefaultBaseUrl = "https://www.avbase.net";
 
@@ -114,7 +114,7 @@ namespace PhoenixAdult.Sites
                     result.Add(res);
                 }
             }
-            catch (Exception e)
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
                 Logger.Debug($"AVBASE search failed: {e.GetType().Name}: {e.Message}");
             }
@@ -124,11 +124,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             if (siteNum == null || sceneID == null || sceneID.Length == 0)
             {
@@ -293,7 +289,7 @@ namespace PhoenixAdult.Sites
                     result.Add(new RemoteImageInfo { Url = sample, Type = ImageType.Backdrop });
                 }
             }
-            catch (Exception e)
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
                 Logger.Debug($"AVBASE images failed: {e.GetType().Name}: {e.Message}");
             }
@@ -303,7 +299,7 @@ namespace PhoenixAdult.Sites
 
         private static string GetBaseUrl(int[] siteNum)
         {
-            var baseUrl = siteNum == null ? string.Empty : Helper.GetSearchBaseURL(siteNum);
+            var baseUrl = siteNum == null ? string.Empty : Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum));
             if (string.IsNullOrEmpty(baseUrl))
             {
                 baseUrl = DefaultBaseUrl;
@@ -471,7 +467,7 @@ namespace PhoenixAdult.Sites
                     return decoded;
                 }
             }
-            catch (Exception)
+            catch (FormatException)
             {
                 // Non-Base58 input throws FormatException; treat it as a raw value.
             }
@@ -619,7 +615,7 @@ namespace PhoenixAdult.Sites
             if (match.Success)
             {
                 var text = $"{match.Groups["mon"].Value} {match.Groups["day"].Value} {match.Groups["year"].Value}";
-                if (DateTime.TryParseExact(text, "MMM d yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
+                if (DateParser.TryParseExact(text, "MMM d yyyy") is DateTime date)
                 {
                     return date;
                 }
@@ -639,7 +635,7 @@ namespace PhoenixAdult.Sites
             if (match.Success)
             {
                 var text = $"{match.Groups["year"].Value}-{match.Groups["mon"].Value}-{match.Groups["day"].Value}";
-                if (DateTime.TryParseExact(text, "yyyy-M-d", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
+                if (DateParser.TryParseExact(text, "yyyy-M-d") is DateTime date)
                 {
                     return date;
                 }

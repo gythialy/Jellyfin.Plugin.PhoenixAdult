@@ -14,7 +14,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class SiteHegre : IProviderBase
+    internal class SiteHegre : IProviderBase
     {
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
@@ -29,13 +29,13 @@ namespace PhoenixAdult.Sites
                 searchTitle += $"&year={searchDate.Value.Year}";
             }
 
-            var url = Helper.GetSearchSearchURL(siteNum) + searchTitle;
-            var data = await HTML.ElementFromURL(url, cancellationToken).ConfigureAwait(false);
+            var url = Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum)) + searchTitle;
+            var data = await Fetcher.Html(url, cancellationToken).ConfigureAwait(false);
 
             var searchResults = data.SelectNodesSafe("//div[contains(@class, 'item')]");
             foreach (var searchResult in searchResults)
             {
-                var sceneURL = new Uri(Helper.GetSearchBaseURL(siteNum) + searchResult.SelectSingleText(".//a/@href"));
+                var sceneURL = new Uri(Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + searchResult.SelectSingleText(".//a/@href"));
                 if (sceneURL.AbsolutePath.Contains("/films/", StringComparison.OrdinalIgnoreCase) || sceneURL.AbsolutePath.Contains("/massage/", StringComparison.OrdinalIgnoreCase))
                 {
                     string curID = Helper.Encode(sceneURL.AbsolutePath),
@@ -56,7 +56,7 @@ namespace PhoenixAdult.Sites
                             .Replace("th", string.Empty, StringComparison.OrdinalIgnoreCase)
                             .Replace("rd", string.Empty, StringComparison.OrdinalIgnoreCase)
                             .Replace("st", string.Empty, StringComparison.OrdinalIgnoreCase);
-                        if (DateTime.TryParseExact(sceneDate, "MMM d, yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var sceneDateObj))
+                        if (DateParser.TryParseExact(sceneDate, "MMM d, yyyy") is DateTime sceneDateObj)
                         {
                             res.PremiereDate = sceneDateObj;
                         }
@@ -73,11 +73,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             if (sceneID == null)
             {
@@ -87,10 +83,10 @@ namespace PhoenixAdult.Sites
             var sceneURL = Helper.Decode(sceneID[0]);
             if (!sceneURL.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
-                sceneURL = Helper.GetSearchBaseURL(siteNum) + sceneURL;
+                sceneURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneURL;
             }
 
-            var sceneData = await HTML.ElementFromURL(sceneURL, cancellationToken).ConfigureAwait(false);
+            var sceneData = await Fetcher.Html(sceneURL, cancellationToken).ConfigureAwait(false);
 
             result.Item.ExternalId = sceneURL;
 
@@ -105,7 +101,7 @@ namespace PhoenixAdult.Sites
             result.Item.AddStudio("Hegre");
 
             var date = sceneData.SelectSingleText("//span[@class='date']");
-            if (DateTime.TryParseExact(date, "MMMM d, yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var sceneDateObj))
+            if (DateParser.TryParseExact(date, "MMMM d, yyyy") is DateTime sceneDateObj)
             {
                 result.Item.PremiereDate = sceneDateObj;
             }
@@ -145,10 +141,10 @@ namespace PhoenixAdult.Sites
             var sceneURL = Helper.Decode(sceneID[0]);
             if (!sceneURL.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
-                sceneURL = Helper.GetSearchBaseURL(siteNum) + sceneURL;
+                sceneURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneURL;
             }
 
-            var sceneData = await HTML.ElementFromURL(sceneURL, cancellationToken).ConfigureAwait(false);
+            var sceneData = await Fetcher.Html(sceneURL, cancellationToken).ConfigureAwait(false);
 
             var img = sceneData.SelectSingleText("//meta[@name='twitter:image']/@content");
 

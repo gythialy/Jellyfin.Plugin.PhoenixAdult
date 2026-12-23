@@ -7,9 +7,6 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using HtmlAgilityPack;
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Providers;
@@ -21,7 +18,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class SiteAlettaOceanLive : IProviderBase
+    internal class SiteAlettaOceanLive : IProviderBase
     {
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
@@ -30,7 +27,7 @@ namespace PhoenixAdult.Sites
 
             for (int page = 1; page < 100; page++)
             {
-                string url = string.Format(Helper.GetSearchSearchURL(siteNum), page);
+                string url = string.Format(Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum)), page);
                 var httpResult = await HTTP.Request(url, HttpMethod.Get, cancellationToken);
                 if (!httpResult.IsOK)
                 {
@@ -63,7 +60,7 @@ namespace PhoenixAdult.Sites
                 result.Add(new RemoteSearchResult
                 {
                     ProviderIds = { { Plugin.Instance.Name, $"{curId}|{releaseDate}" } },
-                    Name = $"{titleNoFormatting} [{Helper.GetSearchSiteName(siteNum)}] {releaseDate}",
+                    Name = $"{titleNoFormatting} [{Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum))}] {releaseDate}",
                     SearchProviderName = Plugin.Instance.Name,
                 });
             }
@@ -73,11 +70,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             string[] providerIds = sceneID[0].Split('|');
             string sceneUrl = Helper.Decode(providerIds[0]);
@@ -98,15 +91,15 @@ namespace PhoenixAdult.Sites
             var movie = (Movie)result.Item;
             movie.ExternalId = sceneUrl;
             movie.Name = detailsPageElements.SelectSingleNode("//h1").InnerText.Trim();
-            movie.AddStudio(Helper.GetSearchSiteName(siteNum));
+            movie.AddStudio(Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum)));
 
-            if (!string.IsNullOrEmpty(sceneDate) && DateTime.TryParse(sceneDate, out var parsedDate))
+            if (!string.IsNullOrEmpty(sceneDate) && DateParser.TryParseInvariant(sceneDate, out var parsedDate))
             {
                 movie.PremiereDate = parsedDate;
                 movie.ProductionYear = parsedDate.Year;
             }
 
-            ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = "Aletta Ocean", Type = PersonKind.Actor });
+            ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = "Aletta Ocean", Type = PlatformAdapter.Actor });
 
             return result;
         }

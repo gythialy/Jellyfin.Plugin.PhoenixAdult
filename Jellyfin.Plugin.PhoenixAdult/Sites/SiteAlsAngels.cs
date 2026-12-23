@@ -7,9 +7,6 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using HtmlAgilityPack;
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Providers;
@@ -21,12 +18,12 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class SiteAlsAngels : IProviderBase
+    internal class SiteAlsAngels : IProviderBase
     {
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
             var result = new List<RemoteSearchResult>();
-            var httpResult = await HTTP.Request(Helper.GetSearchSearchURL(siteNum), HttpMethod.Get, cancellationToken);
+            var httpResult = await HTTP.Request(Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum)), HttpMethod.Get, cancellationToken);
             if (!httpResult.IsOK)
             {
                 return result;
@@ -70,11 +67,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             string[] providerIds = sceneID[0].Split('|');
             string sceneId = providerIds[0];
@@ -82,11 +75,11 @@ namespace PhoenixAdult.Sites
             string modelId = match.Groups[1].Value;
             string sceneNum = match.Groups[2].Value;
 
-            string sceneUrl = $"{Helper.GetSearchBaseURL(siteNum)}/profiles/{modelId}.html#videoupdate";
+            string sceneUrl = $"{Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))}/profiles/{modelId}.html#videoupdate";
             string sceneDate = providerIds[1];
             DateTime dateObject = DateTime.Parse(sceneDate);
             string dateString = dateObject.ToString("MMMM d, yyyy");
-            string searchBaseUrl = Helper.GetSearchBaseURL(siteNum).Trim();
+            string searchBaseUrl = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)).Trim();
 
             var httpResult = await HTTP.Request(sceneUrl, HttpMethod.Get, cancellationToken);
             if (!httpResult.IsOK)
@@ -105,14 +98,14 @@ namespace PhoenixAdult.Sites
             movie.Name = $"{model} #{int.Parse(sceneNum)}: {subject}";
             movie.Overview = parentElement.SelectSingleNode(".//span[@class='videodescription']")?.InnerText.Trim();
             movie.AddStudio("ALSAngels");
-            string tagline = Helper.GetSearchSiteName(siteNum);
+            string tagline = Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum));
             movie.AddStudio(tagline);
             movie.PremiereDate = dateObject;
             movie.ProductionYear = dateObject.Year;
             movie.AddGenre(subject);
 
             string actorPhotoUrl = detailsPageElements.SelectSingleNode(".//div[@id='modelbioheadshot']/img")?.GetAttributeValue("src", string.Empty).Replace("..", searchBaseUrl);
-            ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = model, Type = PersonKind.Actor, ImageUrl = actorPhotoUrl });
+            ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = model, Type = PlatformAdapter.Actor, ImageUrl = actorPhotoUrl });
 
             return result;
         }
@@ -127,9 +120,9 @@ namespace PhoenixAdult.Sites
             string sceneDate = providerIds[1];
             DateTime dateObject = DateTime.Parse(sceneDate);
             string dateString = dateObject.ToString("MMMM d, yyyy");
-            string searchBaseUrl = Helper.GetSearchBaseURL(siteNum).Trim();
+            string searchBaseUrl = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)).Trim();
 
-            string sceneUrl = $"{Helper.GetSearchBaseURL(siteNum)}/profiles/{modelId}.html#videoupdate";
+            string sceneUrl = $"{Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))}/profiles/{modelId}.html#videoupdate";
             var httpResult = await HTTP.Request(sceneUrl, HttpMethod.Get, cancellationToken);
             if (!httpResult.IsOK)
             {

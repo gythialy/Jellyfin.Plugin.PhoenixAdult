@@ -14,7 +14,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class NetworkPorndoe : IProviderBase
+    internal class NetworkPorndoe : IProviderBase
     {
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
@@ -24,8 +24,8 @@ namespace PhoenixAdult.Sites
                 return result;
             }
 
-            var url = Helper.GetSearchSearchURL(siteNum) + searchTitle;
-            var data = await HTML.ElementFromURL(url, cancellationToken).ConfigureAwait(false);
+            var url = Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum)) + searchTitle;
+            var data = await Fetcher.Html(url, cancellationToken).ConfigureAwait(false);
 
             var searchResults = data.SelectNodesSafe("//div[@class='global-video-listing']//div[@class='global-video-card']");
             foreach (var searchResult in searchResults)
@@ -43,7 +43,7 @@ namespace PhoenixAdult.Sites
                     ImageUrl = scenePoster,
                 };
 
-                if (DateTime.TryParseExact(sceneDate, "MMM dd, yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var sceneDateObj))
+                if (DateParser.TryParseExact(sceneDate, "MMM dd, yyyy") is DateTime sceneDateObj)
                 {
                     res.PremiereDate = sceneDateObj;
                 }
@@ -56,11 +56,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             if (sceneID == null)
             {
@@ -70,10 +66,10 @@ namespace PhoenixAdult.Sites
             var sceneURL = Helper.Decode(sceneID[0]);
             if (!sceneURL.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
-                sceneURL = Helper.GetSearchBaseURL(siteNum) + sceneURL;
+                sceneURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneURL;
             }
 
-            var sceneData = await HTML.ElementFromURL(sceneURL, cancellationToken).ConfigureAwait(false);
+            var sceneData = await Fetcher.Html(sceneURL, cancellationToken).ConfigureAwait(false);
 
             result.Item.ExternalId = sceneURL;
 
@@ -87,7 +83,7 @@ namespace PhoenixAdult.Sites
             }
 
             var dateNode = sceneData.SelectSingleText("//div[@class='h5 h5-published nowrap color-rgba255-06']");
-            if (DateTime.TryParseExact(dateNode.Split("•").Last().Trim(), "MMM dd, yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var sceneDateObj))
+            if (DateParser.TryParseExact(dateNode.Split("•").Last().Trim(), "MMM dd, yyyy") is DateTime sceneDateObj)
             {
                 result.Item.PremiereDate = sceneDateObj;
             }
@@ -104,7 +100,7 @@ namespace PhoenixAdult.Sites
             foreach (var actorLink in actorsNode)
             {
                 var actorPageURL = actorLink.Attributes["href"].Value;
-                var actorDate = await HTML.ElementFromURL(actorPageURL, cancellationToken).ConfigureAwait(false);
+                var actorDate = await Fetcher.Html(actorPageURL, cancellationToken).ConfigureAwait(false);
 
                 var actorName = actorLink.SelectSingleText(".//strong");
                 var res = new PersonInfo
@@ -117,7 +113,7 @@ namespace PhoenixAdult.Sites
                 {
                     if (!actorPhoto.StartsWith("http", StringComparison.OrdinalIgnoreCase))
                     {
-                        actorPhoto = Helper.GetSearchBaseURL(siteNum) + actorPhoto;
+                        actorPhoto = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + actorPhoto;
                     }
 
                     res.ImageUrl = actorPhoto;
@@ -141,10 +137,10 @@ namespace PhoenixAdult.Sites
             var sceneURL = Helper.Decode(sceneID[0]);
             if (!sceneURL.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
-                sceneURL = Helper.GetSearchBaseURL(siteNum) + sceneURL;
+                sceneURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneURL;
             }
 
-            var sceneData = await HTML.ElementFromURL(sceneURL, cancellationToken).ConfigureAwait(false);
+            var sceneData = await Fetcher.Html(sceneURL, cancellationToken).ConfigureAwait(false);
 
             var xpaths = new List<string>
             {

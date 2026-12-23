@@ -23,17 +23,17 @@ namespace PhoenixAdult.Sites
     /// detail /product/detail/?product_id={id} needs the AGE_CONF=1 cookie.
     /// Search entry /product/result/?keyword= yields the same ids.
     /// </summary>
-    public class SitePcolle : IProviderBase
+    internal class SitePcolle : IProviderBase
     {
         private const string SiteName = "PColle";
 
         private static readonly Regex ProductIdRegex = new Regex(
             @"(?:PCOLLE[-_\s]?)?(?<id>[a-z0-9]{9,32})",
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
         private static readonly Regex HrefIdRegex = new Regex(
             @"product_id=(?<id>[A-Za-z0-9]+)",
-            RegexOptions.CultureInvariant);
+            RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
         private static readonly Dictionary<string, string> AgeCookies = new Dictionary<string, string>
         {
@@ -71,7 +71,7 @@ namespace PhoenixAdult.Sites
                 }
 
                 var keyword = Uri.EscapeDataString(searchTitle.Trim());
-                var searchUrl = $"{Helper.GetSearchBaseURL(siteNum)}/product/result/?keyword={keyword}";
+                var searchUrl = $"{Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))}/product/result/?keyword={keyword}";
                 var searchDoc = await LoadDocument(searchUrl, cancellationToken).ConfigureAwait(false);
                 if (searchDoc == null)
                 {
@@ -112,7 +112,7 @@ namespace PhoenixAdult.Sites
                     });
                 }
             }
-            catch (Exception e)
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
                 Logger.Error($"Pcolle search error: \"{searchTitle}\" ({e.Message})");
             }
@@ -122,11 +122,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             if (siteNum == null || sceneID == null || sceneID.Length == 0)
             {
@@ -248,7 +244,7 @@ namespace PhoenixAdult.Sites
         }
 
         private static string BuildDetailUrl(int[] siteNum, string productId)
-            => $"{Helper.GetSearchBaseURL(siteNum)}/product/detail/?product_id={Uri.EscapeDataString(productId)}";
+            => $"{Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))}/product/detail/?product_id={Uri.EscapeDataString(productId)}";
 
         private static string ResolveUrl(int[] siteNum, string sceneId)
         {
@@ -263,7 +259,7 @@ namespace PhoenixAdult.Sites
                 return url;
             }
 
-            return url.StartsWith("/", StringComparison.Ordinal) ? Helper.GetSearchBaseURL(siteNum) + url : string.Empty;
+            return url.StartsWith("/", StringComparison.Ordinal) ? Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + url : string.Empty;
         }
 
         private static async Task<HtmlNode> LoadDocument(string url, CancellationToken cancellationToken)
@@ -284,7 +280,7 @@ namespace PhoenixAdult.Sites
 
                 return doc;
             }
-            catch (Exception e)
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
                 Logger.Error($"Pcolle load error: \"{url}\" ({e.Message})");
                 return null;

@@ -13,6 +13,10 @@ namespace PhoenixAdult.Helpers.Utils
     {
         private static readonly string DatabasePath = Path.Combine(Plugin.Instance.DataFolderPath, "data");
 
+        private static readonly SemaphoreSlim LoadLock = new(1, 1);
+
+        private static volatile bool loaded;
+
         public static SiteListStructure SiteList { get; set; }
 
         public static ActorsStructure Actors { get; set; }
@@ -43,6 +47,50 @@ namespace PhoenixAdult.Helpers.Utils
             return false;
         }
 
+        /// <summary>
+        /// Load the data folder once per process; concurrent callers wait for the first load.
+        /// </summary>
+        public static async Task EnsureLoadedAsync(CancellationToken cancellationToken)
+        {
+            if (loaded)
+            {
+                return;
+            }
+
+            await LoadLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                if (loaded)
+                {
+                    return;
+                }
+
+                LoadAll();
+                loaded = true;
+            }
+            finally
+            {
+                LoadLock.Release();
+            }
+        }
+
+        /// <summary>
+        /// Mark the data stale so the next <see cref="EnsureLoadedAsync"/> reloads it.
+        /// Takes the load lock, so an in-flight load cannot set <c>loaded</c> back to true afterwards.
+        /// </summary>
+        public static void Invalidate()
+        {
+            LoadLock.Wait();
+            try
+            {
+                loaded = false;
+            }
+            finally
+            {
+                LoadLock.Release();
+            }
+        }
+
         public static void LoadAll()
         {
             if (Directory.Exists(DatabasePath))
@@ -57,6 +105,11 @@ namespace PhoenixAdult.Helpers.Utils
 
             MergeActorsLocal();
             MergeIdRoutesLocal();
+            loaded = true;
+
+            // Everything derived from the data must be rebuilt after a reload.
+            Helper.ResetSiteIndex();
+            ProviderFactory.Reset();
         }
 
         /// <summary>

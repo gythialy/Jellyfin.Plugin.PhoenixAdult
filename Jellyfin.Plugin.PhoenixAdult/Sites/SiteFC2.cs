@@ -23,7 +23,7 @@ namespace PhoenixAdult.Sites
     /// so the page structure is checked. Titles carry random anti-bot spans
     /// and ** masks that must be cleaned before saving.
     /// </summary>
-    public class SiteFC2 : IProviderBase
+    internal class SiteFC2 : IProviderBase
     {
         private const string DefaultBaseUrl = "https://adult.contents.fc2.com";
 
@@ -93,7 +93,7 @@ namespace PhoenixAdult.Sites
                     result.AddRange(searchResult);
                 }
             }
-            catch (Exception e)
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
                 Logger.Debug($"FC2 search failed: {e.GetType().Name}: {e.Message}");
             }
@@ -103,11 +103,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             if (siteNum == null || sceneID == null || sceneID.Length == 0)
             {
@@ -228,7 +224,7 @@ namespace PhoenixAdult.Sites
                     }
                 }
             }
-            catch (Exception e)
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
                 Logger.Debug($"FC2 images failed: {e.GetType().Name}: {e.Message}");
             }
@@ -238,7 +234,7 @@ namespace PhoenixAdult.Sites
 
         private static string GetBaseUrl(int[] siteNum)
         {
-            var baseUrl = siteNum == null ? string.Empty : Helper.GetSearchBaseURL(siteNum);
+            var baseUrl = siteNum == null ? string.Empty : Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum));
             if (string.IsNullOrEmpty(baseUrl))
             {
                 baseUrl = DefaultBaseUrl;
@@ -310,7 +306,7 @@ namespace PhoenixAdult.Sites
                 return false;
             }
 
-            return DateTime.TryParseExact(value, "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
+            return DateParser.TryParseExact(value, "yyyyMMdd") is DateTime _;
         }
 
         private static string ExtractNumberFromSceneID(string sceneID)
@@ -359,7 +355,7 @@ namespace PhoenixAdult.Sites
                     return decoded.Trim();
                 }
             }
-            catch (Exception)
+            catch (FormatException)
             {
                 // Non-Base58 input throws FormatException; treat it as a raw value.
             }
@@ -542,7 +538,7 @@ namespace PhoenixAdult.Sites
                     return text;
                 }
             }
-            catch (Exception e)
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
                 Logger.Debug($"FC2 description retry failed: {e.GetType().Name}: {e.Message}");
             }
@@ -579,7 +575,7 @@ namespace PhoenixAdult.Sites
 
                 return text;
             }
-            catch (Exception e)
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
                 Logger.Debug($"FC2 description failed: {e.GetType().Name}: {e.Message}");
                 return string.Empty;
@@ -617,7 +613,7 @@ namespace PhoenixAdult.Sites
                     return AbsoluteUrl(DefaultBaseUrl, poster);
                 }
             }
-            catch (Exception e)
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
                 Logger.Debug($"FC2 sample api failed: {e.GetType().Name}: {e.Message}");
             }

@@ -16,7 +16,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class NetworkStrike3 : IProviderBase
+    internal class NetworkStrike3 : IProviderBase
     {
         private readonly string searchVariables = "{{\"query\":\"{0}\",\"site\":\"{1}\",\"first\":10,\"skip\":0}}";
         private readonly string searchQuery = @"query getSearchResults($query:String!,$site:Site!,$first:Int,$skip:Int){searchVideos(input:{query:$query,site:$site,first:$first,skip:$skip}){edges{node{videoId title releaseDate slug images{listing{src}}}}}}";
@@ -66,7 +66,7 @@ namespace PhoenixAdult.Sites
                         Logger.Error($"NetworkStrike3: GraphQL Error Response: {response}");
                     }
                 }
-                catch (Exception e)
+                catch (Exception e) when (!cancellationToken.IsCancellationRequested)
                 {
                     Logger.Error($"NetworkStrike3: FlareSolverr request failed, falling back to direct HTTP: {e.Message}");
                 }
@@ -83,8 +83,8 @@ namespace PhoenixAdult.Sites
                 return result;
             }
 
-            var variables = string.Format(this.searchVariables, searchTitle, Helper.GetSearchSiteName(siteNum).ToUpper());
-            var url = Helper.GetSearchSearchURL(siteNum);
+            var variables = string.Format(this.searchVariables, searchTitle, Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum)).ToUpper());
+            var url = Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum));
             Logger.Debug($"search: {variables}, {url}");
             var searchResults = await GetDataFromAPI(url, this.searchQuery, variables, cancellationToken).ConfigureAwait(false);
             if (searchResults == null || searchResults["searchVideos"]?["edges"] == null)
@@ -129,11 +129,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             if (sceneID == null)
             {
@@ -142,8 +138,8 @@ namespace PhoenixAdult.Sites
 
             var sceneURL = Helper.Decode(sceneID[0]).TrimStart('/');
 
-            var variables = string.Format(this.updateVariables, sceneURL, Helper.GetSearchSiteName(siteNum).ToUpper());
-            var url = Helper.GetSearchSearchURL(siteNum);
+            var variables = string.Format(this.updateVariables, sceneURL, Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum)).ToUpper());
+            var url = Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum));
             Logger.Debug($"update: {variables}, {url}");
             var sceneData = await GetDataFromAPI(url, this.updateQuery, variables, cancellationToken).ConfigureAwait(false);
             if (sceneData == null)
@@ -157,11 +153,11 @@ namespace PhoenixAdult.Sites
                 return result;
             }
 
-            result.Item.ExternalId = Helper.GetSearchBaseURL(siteNum) + $"/videos/{sceneURL}";
+            result.Item.ExternalId = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + $"/videos/{sceneURL}";
 
             result.Item.Name = (string)sceneData["title"];
             result.Item.Overview = (string)sceneData["description"];
-            result.Item.AddStudio(Helper.GetSearchSiteName(siteNum));
+            result.Item.AddStudio(Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum)));
 
             var sceneDateObj = sceneData["releaseDate"]?.ToObject<DateTime?>();
             result.Item.PremiereDate = sceneDateObj;
@@ -216,8 +212,8 @@ namespace PhoenixAdult.Sites
 
             var sceneURL = Helper.Decode(sceneID[0]).TrimStart('/');
 
-            var variables = string.Format(this.updateVariables, sceneURL, Helper.GetSearchSiteName(siteNum).ToUpper());
-            var url = Helper.GetSearchSearchURL(siteNum);
+            var variables = string.Format(this.updateVariables, sceneURL, Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum)).ToUpper());
+            var url = Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum));
             Logger.Debug($"get images: {variables}, {url}");
             var sceneData = await GetDataFromAPI(url, this.updateQuery, variables, cancellationToken).ConfigureAwait(false);
             if (sceneData == null)

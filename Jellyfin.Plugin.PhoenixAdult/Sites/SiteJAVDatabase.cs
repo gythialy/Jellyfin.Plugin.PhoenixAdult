@@ -5,9 +5,6 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using HtmlAgilityPack;
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Providers;
@@ -17,7 +14,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class SiteJavDatabase : IProviderBase
+    internal class SiteJavDatabase : IProviderBase
     {
         private const string SiteName = "JAVDatabase";
 
@@ -98,7 +95,7 @@ namespace PhoenixAdult.Sites
                 .Replace("3DSVR-", "DSVR-", StringComparison.OrdinalIgnoreCase);
 
             var searchUrl = $"{BaseUrl}/movies/{searchTitle.Replace(" ", "-").ToLower()}/";
-            var doc = await HTML.ElementFromURL(searchUrl, cancellationToken);
+            var doc = await Fetcher.Html(searchUrl, cancellationToken);
 
             var searchResults = new List<RemoteSearchResult>();
             var nodes = doc.SelectNodes("//div[contains(@class, 'card h-100')]");
@@ -141,13 +138,9 @@ namespace PhoenixAdult.Sites
         {
             var sceneUrl = System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(sceneID[0]));
 
-            var doc = await HTML.ElementFromURL(sceneUrl, cancellationToken);
+            var doc = await Fetcher.Html(sceneUrl, cancellationToken);
 
-            var metadataResult = new MetadataResult<BaseItem>
-            {
-                Item = new Movie(),
-                HasMetadata = true,
-            };
+            var metadataResult = SceneResult.PopulatedMetadata();
 
             var javId = doc.SelectSingleNode("//meta[@property='og:title']").GetAttributeValue("content", string.Empty).Trim();
             var title = doc.SelectSingleNode("//*[text()='Title: ']/following-sibling::text()").InnerText.Trim();
@@ -208,7 +201,7 @@ namespace PhoenixAdult.Sites
                 {
                     var actorName = actor.InnerText.Trim();
                     var actorPhotoUrl = actor.GetAttributeValue("href", string.Empty).Replace("melody-marks", "melody-hina-marks");
-                    var actorDoc = await HTML.ElementFromURL(actorPhotoUrl, cancellationToken);
+                    var actorDoc = await Fetcher.Html(actorPhotoUrl, cancellationToken);
                     if (actorDoc.InnerText.Contains("unknown."))
                     {
                         actorPhotoUrl = string.Empty;
@@ -216,7 +209,7 @@ namespace PhoenixAdult.Sites
 
                     if (!ActorsCorrectionDb.ContainsKey(javId) || ActorsCorrectionDb[javId].Contains(actorName, StringComparer.OrdinalIgnoreCase))
                     {
-                        metadataResult.AddPerson(new PersonInfo { Name = actorName, ImageUrl = actorPhotoUrl, Type = PersonKind.Actor });
+                        metadataResult.AddPerson(new PersonInfo { Name = actorName, ImageUrl = actorPhotoUrl, Type = PlatformAdapter.Actor });
                     }
                 }
             }
@@ -225,12 +218,12 @@ namespace PhoenixAdult.Sites
             if (directorNode != null)
             {
                 var directorName = directorNode.InnerText.Trim();
-                metadataResult.AddPerson(new PersonInfo { Name = directorName, Type = PersonKind.Director });
+                metadataResult.AddPerson(new PersonInfo { Name = directorName, Type = PlatformAdapter.Director });
             }
 
             foreach (var actor in SceneActorsDb.Where(x => x.Value.Contains(javId)).Select(x => x.Key))
             {
-                metadataResult.AddPerson(new PersonInfo { Name = actor, Type = PersonKind.Actor });
+                metadataResult.AddPerson(new PersonInfo { Name = actor, Type = PlatformAdapter.Actor });
             }
 
             return metadataResult;
@@ -240,7 +233,7 @@ namespace PhoenixAdult.Sites
         {
             var sceneUrl = System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(sceneID[0]));
 
-            var doc = await HTML.ElementFromURL(sceneUrl, cancellationToken);
+            var doc = await Fetcher.Html(sceneUrl, cancellationToken);
 
             var xpaths = new[]
             {
@@ -281,7 +274,7 @@ namespace PhoenixAdult.Sites
             }
 
             var javBusUrl = $"https://www.javbus.com/{javId}";
-            var javBusDoc = await HTML.ElementFromURL(javBusUrl, cancellationToken);
+            var javBusDoc = await Fetcher.Html(javBusUrl, cancellationToken);
 
             if (javBusDoc.InnerText.Contains("404 Page"))
             {
@@ -289,7 +282,7 @@ namespace PhoenixAdult.Sites
                 if (!string.IsNullOrEmpty(date))
                 {
                     javBusUrl = $"{javBusUrl}_{DateTime.Parse(date):yyyy-MM-dd}";
-                    javBusDoc = await HTML.ElementFromURL(javBusUrl, cancellationToken);
+                    javBusDoc = await Fetcher.Html(javBusUrl, cancellationToken);
                 }
             }
 

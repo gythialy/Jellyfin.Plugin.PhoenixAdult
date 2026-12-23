@@ -7,9 +7,6 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using HtmlAgilityPack;
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Providers;
@@ -21,7 +18,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class NetworkWowNetwork : IProviderBase
+    internal class NetworkWowNetwork : IProviderBase
     {
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
@@ -31,7 +28,7 @@ namespace PhoenixAdult.Sites
             // the file name puts the title last, so take its last four words.
             searchTitle = Helper.GetSearchTitle(searchTitle, 4, fromEnd: true);
 
-            string searchUrl = Helper.GetSearchSearchURL(siteNum) + Uri.EscapeDataString(searchTitle);
+            string searchUrl = Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum)) + Uri.EscapeDataString(searchTitle);
 
             // wowgirlsblog.com sits behind a Cloudflare challenge,
             // so use FlareSolverr when configured.
@@ -90,7 +87,7 @@ namespace PhoenixAdult.Sites
                     {
                         foreach (var node in searchNodes)
                         {
-                            string siteName = Helper.GetSearchSiteName(siteNum);
+                            string siteName = Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum));
                             var linkNode = node.SelectSingleNode(".//a");
                             if (linkNode == null)
                             {
@@ -125,17 +122,13 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             string[] providerIds = sceneID[0].Split('|');
             string sceneUrl = Helper.Decode(providerIds[0]);
             if (!sceneUrl.StartsWith("http"))
             {
-                sceneUrl = Helper.GetSearchBaseURL(siteNum) + sceneUrl;
+                sceneUrl = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneUrl;
             }
 
             // The scene page is protected too, so use FlareSolverr like Search,
@@ -168,7 +161,7 @@ namespace PhoenixAdult.Sites
 
             movie.AddStudio("WowNetwork");
 
-            string tagline = Helper.GetSearchSiteName(siteNum);
+            string tagline = Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum));
             movie.AddStudio(tagline);
 
             // Date: prefer the article:published_time meta.
@@ -179,7 +172,7 @@ namespace PhoenixAdult.Sites
                 dateText = detailsPageElements.SelectSingleNode("//div[@id='video-date']")?.InnerText.Replace("Date:", string.Empty).Trim() ?? string.Empty;
             }
 
-            if (!string.IsNullOrEmpty(dateText) && DateTime.TryParse(dateText, out var parsedDate))
+            if (!string.IsNullOrEmpty(dateText) && DateParser.TryParseInvariant(dateText, out var parsedDate))
             {
                 movie.PremiereDate = parsedDate;
                 movie.ProductionYear = parsedDate.Year;
@@ -189,10 +182,10 @@ namespace PhoenixAdult.Sites
                 // Otherwise use meta[itemprop=uploadDate].
                 var uploadDate = detailsPageElements.SelectSingleText("//meta[@itemprop='uploadDate']/@content");
                 var dateMatch = Regex.Match(uploadDate, @"(\d{4}-\d{2}-\d{2})");
-                if (dateMatch.Success && DateTime.TryParseExact(dateMatch.Groups[1].Value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out parsedDate))
+                if (dateMatch.Success && DateParser.TryParseExact(dateMatch.Groups[1].Value, "yyyy-MM-dd") is DateTime uploadDateParsed)
                 {
-                    movie.PremiereDate = parsedDate;
-                    movie.ProductionYear = parsedDate.Year;
+                    movie.PremiereDate = uploadDateParsed;
+                    movie.ProductionYear = uploadDateParsed.Year;
                 }
             }
 
@@ -214,7 +207,7 @@ namespace PhoenixAdult.Sites
             {
                 foreach (var actor in actorNodes)
                 {
-                    ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actor.InnerText.Trim(), Type = PersonKind.Actor });
+                    ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actor.InnerText.Trim(), Type = PlatformAdapter.Actor });
                 }
             }
 
@@ -234,7 +227,7 @@ namespace PhoenixAdult.Sites
             string sceneUrl = Helper.Decode(providerIds[0]);
             if (!sceneUrl.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
-                sceneUrl = Helper.GetSearchBaseURL(siteNum) + sceneUrl;
+                sceneUrl = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneUrl;
             }
 
             // Fallback: the cover saved during Search.

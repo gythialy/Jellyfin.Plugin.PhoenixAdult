@@ -65,7 +65,38 @@ namespace PhoenixAdult.Helpers.Utils
 
             try
             {
-                // Fallback to DuckDuckGo
+                // Fallback to DuckDuckGo: the HTML endpoint first (it goes through the plug-in HTTP
+                // stack, so tests can replay it), then the library client.
+                string ddgHtml = null;
+                try
+                {
+                    using var ddgResponse = await HTTP.Client.GetAsync(
+                        "https://html.duckduckgo.com/html/?q=" + HttpUtility.UrlEncode(searchTerm), cancellationToken).ConfigureAwait(false);
+                    ddgHtml = await ddgResponse.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                }
+                catch (Exception)
+                {
+                    // Fall through to the library client below.
+                }
+
+                if (!string.IsNullOrEmpty(ddgHtml))
+                {
+                    foreach (System.Text.RegularExpressions.Match match in
+                        System.Text.RegularExpressions.Regex.Matches(ddgHtml, @"uddg=([^&""']+)"))
+                    {
+                        var link = HttpUtility.UrlDecode(match.Groups[1].Value);
+                        if (link.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+                        {
+                            results.Add(link);
+                        }
+                    }
+                }
+
+                if (results.Any())
+                {
+                    return results.Where(u => !string.IsNullOrEmpty(u)).Distinct().ToList();
+                }
+
                 var searchResults = await DDGClient.SearchAsync(searchTerm);
                 if (searchResults != null)
                 {

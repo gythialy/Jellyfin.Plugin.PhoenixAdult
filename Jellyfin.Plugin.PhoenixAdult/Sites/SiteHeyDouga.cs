@@ -13,19 +13,15 @@ using MediaBrowser.Model.Providers;
 using PhoenixAdult.Helpers;
 using PhoenixAdult.Helpers.Utils;
 
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
-
 namespace PhoenixAdult.Sites
 {
     /// <summary>
     /// HeyDouga: the id looks like 1234-abcd, URL /moviepages/{a}/{b}/index.html.
     /// Cloudflare plus an age gate, so use Fetcher.
     /// </summary>
-    public class SiteHeyDouga : IProviderBase
+    internal class SiteHeyDouga : IProviderBase
     {
-        private static readonly Regex IdRegex = new Regex(@"^(?:heydouga[-_]\s*)?(?<a>[0-9]{2,6})[-_](?<b>[A-Za-z0-9]+)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        private static readonly Regex IdRegex = new Regex(@"^(?:heydouga[-_]\s*)?(?<a>[0-9]{2,6})[-_](?<b>[A-Za-z0-9]+)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
@@ -41,7 +37,7 @@ namespace PhoenixAdult.Sites
             }
 
             var match = IdRegex.Match(searchTitle.Trim().Split(' ').Last());
-            var sceneURL = $"{Helper.GetSearchBaseURL(siteNum)}/moviepages/{match.Groups["a"].Value}/{match.Groups["b"].Value}/index.html";
+            var sceneURL = $"{Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))}/moviepages/{match.Groups["a"].Value}/{match.Groups["b"].Value}/index.html";
             var sceneData = await Fetcher.Html(sceneURL, cancellationToken, this.GetHeaders()).ConfigureAwait(false);
 
             var title = sceneData.SelectSingleText("//*[@id='title-bg']/h1").Trim();
@@ -66,11 +62,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             if (sceneID == null || sceneID.Length == 0)
             {
@@ -80,7 +72,7 @@ namespace PhoenixAdult.Sites
             var sceneURL = Helper.Decode(sceneID[0]);
             if (!sceneURL.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
-                sceneURL = Helper.GetSearchBaseURL(siteNum) + sceneURL;
+                sceneURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneURL;
             }
 
             var sceneData = await Fetcher.Html(sceneURL, cancellationToken, this.GetHeaders()).ConfigureAwait(false);
@@ -92,7 +84,7 @@ namespace PhoenixAdult.Sites
             result.Item.Name = sceneData.SelectSingleText("//*[@id='title-bg']/h1").Trim();
             result.Item.ExternalId = sceneURL;
             result.Item.Overview = sceneData.SelectSingleText("//*[@id='movie-detail-mobile']/div/p[1]").Trim();
-            result.Item.AddStudio(Helper.GetSearchSiteName(siteNum));
+            result.Item.AddStudio(Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum)));
 
             foreach (var li in sceneData.SelectNodesSafe("//*[@id='movie-info']/ul/li"))
             {
@@ -115,7 +107,7 @@ namespace PhoenixAdult.Sites
                     case "出演者":
                         foreach (var actor in value.Split(new[] { ' ', '　', ',', '、' }, StringSplitOptions.RemoveEmptyEntries))
                         {
-                            ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actor.Trim(), Type = PersonKind.Actor });
+                            ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actor.Trim(), Type = PlatformAdapter.Actor });
                         }
 
                         break;
@@ -157,7 +149,7 @@ namespace PhoenixAdult.Sites
             var sceneURL = Helper.Decode(sceneID[0]);
             if (!sceneURL.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
-                sceneURL = Helper.GetSearchBaseURL(siteNum) + sceneURL;
+                sceneURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneURL;
             }
 
             var sceneData = await Fetcher.Html(sceneURL, cancellationToken, this.GetHeaders()).ConfigureAwait(false);
@@ -183,7 +175,7 @@ namespace PhoenixAdult.Sites
 
                 if (!href.StartsWith("http", StringComparison.OrdinalIgnoreCase))
                 {
-                    href = Helper.GetSearchBaseURL(siteNum) + href;
+                    href = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + href;
                 }
 
                 result.Add(new RemoteImageInfo { Type = ImageType.Backdrop, Url = href });
@@ -215,7 +207,7 @@ namespace PhoenixAdult.Sites
 
             if (!string.IsNullOrEmpty(poster) && !poster.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
-                poster = Helper.GetSearchBaseURL(siteNum) + poster;
+                poster = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + poster;
             }
 
             return poster;

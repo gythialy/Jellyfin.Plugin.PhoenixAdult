@@ -14,7 +14,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class NetworkNubiles : IProviderBase
+    internal class NetworkNubiles : IProviderBase
     {
         private static readonly IDictionary<string, string> Headers = new Dictionary<string, string>
         {
@@ -43,14 +43,14 @@ namespace PhoenixAdult.Sites
             if (searchDate.HasValue)
             {
                 var date = searchDate.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-                var url = Helper.GetSearchSearchURL(siteNum) + $"date/{date}/{date}";
-                var data = await HTML.ElementFromURL(url, cancellationToken, Headers, cookies).ConfigureAwait(false);
+                var url = Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum)) + $"date/{date}/{date}";
+                var data = await Fetcher.Html(url, cancellationToken, Headers, cookies).ConfigureAwait(false);
 
                 var searchResults = data.SelectNodesSafe("//div[contains(@class, 'content-grid-item')]");
                 foreach (var searchResult in searchResults)
                 {
                     var sceneNum = searchResult.SelectSingleText(".//span[@class='title']/a/@href").Split('/')[3];
-                    var sceneURL = new Uri(Helper.GetSearchSearchURL(siteNum) + $"watch/{sceneNum}");
+                    var sceneURL = new Uri(Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum)) + $"watch/{sceneNum}");
                     string curID = Helper.Encode(sceneURL.AbsolutePath),
                         sceneName = searchResult.SelectSingleText(".//span[@class='title']/a | //h2"),
                         posterURL = searchResult.SelectSingleText(".//picture/img/@data-srcset").Split(",")[0].Split(" ")[0],
@@ -63,7 +63,7 @@ namespace PhoenixAdult.Sites
                         ImageUrl = posterURL,
                     };
 
-                    if (DateTime.TryParseExact(sceneDate, "MMM d, yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var sceneDateObj))
+                    if (DateParser.TryParseExact(sceneDate, "MMM d, yyyy") is DateTime sceneDateObj)
                     {
                         res.PremiereDate = sceneDateObj;
                     }
@@ -75,7 +75,7 @@ namespace PhoenixAdult.Sites
             {
                 if (int.TryParse(searchTitle.Split()[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var sceneNum))
                 {
-                    var url = Helper.GetSearchSearchURL(siteNum) + $"watch/{sceneNum}";
+                    var url = Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum)) + $"watch/{sceneNum}";
                     var sceneURL = new Uri(url);
                     var sceneID = new string[] { Helper.Encode(sceneURL.AbsolutePath) };
 
@@ -92,11 +92,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             if (sceneID == null)
             {
@@ -108,10 +104,10 @@ namespace PhoenixAdult.Sites
             var sceneURL = Helper.Decode(sceneID[0]);
             if (!sceneURL.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
-                sceneURL = Helper.GetSearchBaseURL(siteNum) + sceneURL;
+                sceneURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneURL;
             }
 
-            var sceneData = await HTML.ElementFromURL(sceneURL, cancellationToken, Headers, cookies).ConfigureAwait(false);
+            var sceneData = await Fetcher.Html(sceneURL, cancellationToken, Headers, cookies).ConfigureAwait(false);
 
             result.Item.ExternalId = sceneURL;
 
@@ -134,7 +130,7 @@ namespace PhoenixAdult.Sites
             result.Item.AddStudio("Nubiles");
 
             var sceneDate = sceneData.SelectSingleText("//div[contains(@class, 'content-pane')]//span[@class='date']");
-            if (DateTime.TryParseExact(sceneDate, "MMM d, yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var sceneDateObj))
+            if (DateParser.TryParseExact(sceneDate, "MMM d, yyyy") is DateTime sceneDateObj)
             {
                 result.Item.PremiereDate = sceneDateObj;
             }
@@ -151,9 +147,9 @@ namespace PhoenixAdult.Sites
             foreach (var actorLink in actorsNode)
             {
                 string actorName = actorLink.InnerText,
-                    actorPageURL = Helper.GetSearchBaseURL(siteNum) + actorLink.Attributes["href"].Value;
+                    actorPageURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + actorLink.Attributes["href"].Value;
 
-                var actorPage = await HTML.ElementFromURL(actorPageURL, cancellationToken, Headers, cookies).ConfigureAwait(false);
+                var actorPage = await Fetcher.Html(actorPageURL, cancellationToken, Headers, cookies).ConfigureAwait(false);
                 var actorPhotoURL = "http:" + actorPage.SelectSingleText("//div[contains(@class, 'model-profile')]//img/@src");
 
                 result.AddPerson(new PersonInfo
@@ -181,15 +177,15 @@ namespace PhoenixAdult.Sites
             Logger.Debug($"SceneURL: {sceneURL}");
             if (!sceneURL.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
-                sceneURL = Helper.GetSearchBaseURL(siteNum) + sceneURL;
+                sceneURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneURL;
             }
 
-            var sceneData = await HTML.ElementFromURL(sceneURL, cancellationToken, Headers, cookies).ConfigureAwait(false);
+            var sceneData = await Fetcher.Html(sceneURL, cancellationToken, Headers, cookies).ConfigureAwait(false);
 
             var photoLink = sceneData.SelectNodesSafe("//a[i[@class='icon-camera']]")[0];
             var photoPageURL = $"https://nubiles-porn.com{photoLink.Attributes["href"].Value}";
             Logger.Debug($"Getting posters: {photoPageURL}");
-            var photoPage = await HTML.ElementFromURL(photoPageURL, cancellationToken, Headers, cookies).ConfigureAwait(false);
+            var photoPage = await Fetcher.Html(photoPageURL, cancellationToken, Headers, cookies).ConfigureAwait(false);
             var sceneImages = photoPage.SelectNodesSafe("//div[@class='img-wrapper']//source[1]");
             foreach (var sceneImage in sceneImages)
             {

@@ -6,9 +6,6 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using HtmlAgilityPack;
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Providers;
@@ -20,7 +17,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class SitePutalocura : IProviderBase
+    internal class SitePutalocura : IProviderBase
     {
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
@@ -58,13 +55,13 @@ namespace PhoenixAdult.Sites
                     var titleNoFormatting = titleNode.InnerText.Split('|')[0].Split('-')[0].Trim();
                     var curID = Helper.Encode(sceneURL);
                     var date = dateNode.InnerText.Trim();
-                    if (DateTime.TryParseExact(date, "dd/MM/yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsedDate))
+                    if (DateParser.TryParseExact(date, "dd/MM/yyyy") is DateTime parsedDate)
                     {
                         var releaseDate = parsedDate.ToString("yyyy-MM-dd");
                         result.Add(new RemoteSearchResult
                         {
                             ProviderIds = { { Plugin.Instance.Name, curID } },
-                            Name = $"{titleNoFormatting} {{{language}}} [{Helper.GetSearchSiteName(siteNum)}] {releaseDate}",
+                            Name = $"{titleNoFormatting} {{{language}}} [{Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum))}] {releaseDate}",
                             SearchProviderName = Plugin.Instance.Name,
                         });
                     }
@@ -76,11 +73,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
             var movie = (Movie)result.Item;
             var sceneURL = Helper.Decode(sceneID[0]);
             var http = await HTTP.Request(sceneURL, cancellationToken);
@@ -104,8 +97,8 @@ namespace PhoenixAdult.Sites
                 movie.Overview = overviewNode.InnerText.Split(':').Last().Trim().Replace("\n", " ");
             }
 
-            movie.AddStudio(Helper.GetSearchSiteName(siteNum));
-            movie.AddCollection(Helper.GetSearchSiteName(siteNum));
+            movie.AddStudio(Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum)));
+            movie.AddCollection(Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum)));
 
             var genreNodes = doc.DocumentNode.SelectNodes("//div[@class='categories']/a");
             if (genreNodes != null)
@@ -137,14 +130,14 @@ namespace PhoenixAdult.Sites
             foreach (var actorName in actors)
             {
                 var correctedName = actorName.ToLower() == "africa" ? "Africat" : movie.Name == "MAMADA ARGENTINA" ? "Alejandra Argentina" : actorName == "Alika" ? "Alyka" : actorName;
-                var modelURL = $"{Helper.GetSearchBaseURL(siteNum)}/actrices/{correctedName.First().ToString().ToLower()}";
+                var modelURL = $"{Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))}/actrices/{correctedName.First().ToString().ToLower()}";
                 var modelHttp = await HTTP.Request(modelURL, cancellationToken);
                 if (modelHttp.IsOK)
                 {
                     var modelDoc = new HtmlDocument();
                     modelDoc.LoadHtml(modelHttp.Content);
                     var actorPhotoURL = modelDoc.DocumentNode.SelectSingleNode($"//div[@class='c-boxlist__box--image']//parent::a[contains(translate(., 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), '{correctedName.ToLower()}')]//img")?.GetAttributeValue("src", string.Empty) ?? string.Empty;
-                    result.AddPerson(new PersonInfo { Name = correctedName, Type = PersonKind.Actor, ImageUrl = actorPhotoURL });
+                    result.AddPerson(new PersonInfo { Name = correctedName, Type = PlatformAdapter.Actor, ImageUrl = actorPhotoURL });
                 }
             }
 

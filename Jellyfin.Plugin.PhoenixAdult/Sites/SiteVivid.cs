@@ -6,9 +6,6 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using HtmlAgilityPack;
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Providers;
@@ -21,7 +18,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class SiteVivid : IProviderBase
+    internal class SiteVivid : IProviderBase
     {
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
@@ -31,61 +28,60 @@ namespace PhoenixAdult.Sites
             var sceneTypes = new[] { "videos", "dvds" };
             foreach (var sceneType in sceneTypes)
             {
-                var url = Helper.GetSearchSearchURL(siteNum) + sceneType + "/api/?flagType=video&search=" + encodedTitle;
+                var url = Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum)) + sceneType + "/api/?flagType=video&search=" + encodedTitle;
                 var http = await HTTP.Request(url, cancellationToken);
                 if (http.IsOK)
                 {
-                    try
-                    {
-                        var json = JObject.Parse(http.Content);
-                        var responseData = json["responseData"] as JArray;
-                        if (responseData != null)
+                    await CallGuard.RunAsync(
+                        "[Vivid] parse search response",
+                        async () =>
                         {
-                            foreach (var item in responseData)
+                            var json = JObject.Parse(http.Content);
+                            var responseData = json["responseData"] as JArray;
+                            if (responseData != null)
                             {
-                                var title = (string)item["name"];
-                                var itemUrl = (string)item["url"];
-                                var curID = Helper.Encode(itemUrl);
-
-                                var subSite = "DVD";
-                                if (item["site"] != null && item["site"]["name"] != null)
+                                foreach (var item in responseData)
                                 {
-                                    subSite = (string)item["site"]["name"];
+                                    var title = (string)item["name"];
+                                    var itemUrl = (string)item["url"];
+                                    var curID = Helper.Encode(itemUrl);
+
+                                    var subSite = "DVD";
+                                    if (item["site"] != null && item["site"]["name"] != null)
+                                    {
+                                        subSite = (string)item["site"]["name"];
+                                    }
+
+                                    var releaseDateStr = (string)item["release_date"];
+                                    var videoBG = (string)item["placard_800"];
+                                    var encodedBG = Helper.Encode(videoBG);
+
+                                    curID += $"|{subSite}|{encodedBG}";
+
+                                    DateTime? releaseDateObj = null;
+                                    if (DateParser.TryParseInvariant(releaseDateStr, out var date))
+                                    {
+                                        releaseDateObj = date;
+                                    }
+
+                                    var res = new RemoteSearchResult
+                                    {
+                                        ProviderIds = { { Plugin.Instance.Name, curID } },
+                                        Name = $"{title} [Vivid/{subSite}]",
+                                        PremiereDate = releaseDateObj,
+                                        SearchProviderName = Plugin.Instance.Name,
+                                    };
+
+                                    if (!string.IsNullOrEmpty(videoBG))
+                                    {
+                                        res.ImageUrl = videoBG;
+                                    }
+
+                                    result.Add(res);
                                 }
-
-                                var releaseDateStr = (string)item["release_date"];
-                                var videoBG = (string)item["placard_800"];
-                                var encodedBG = Helper.Encode(videoBG);
-
-                                curID += $"|{subSite}|{encodedBG}";
-
-                                DateTime? releaseDateObj = null;
-                                if (DateTime.TryParse(releaseDateStr, out var date))
-                                {
-                                    releaseDateObj = date;
-                                }
-
-                                var res = new RemoteSearchResult
-                                {
-                                    ProviderIds = { { Plugin.Instance.Name, curID } },
-                                    Name = $"{title} [Vivid/{subSite}]",
-                                    PremiereDate = releaseDateObj,
-                                    SearchProviderName = Plugin.Instance.Name,
-                                };
-
-                                if (!string.IsNullOrEmpty(videoBG))
-                                {
-                                    res.ImageUrl = videoBG;
-                                }
-
-                                result.Add(res);
                             }
-                        }
-                    }
-                    catch (Exception)
-                    {
-                        // Ignore parse errors
-                    }
+                        },
+                        cancellationToken).ConfigureAwait(false);
                 }
             }
 
@@ -94,11 +90,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
             var movie = (Movie)result.Item;
 
             var idParts = sceneID[0].Split('|');
@@ -108,7 +100,7 @@ namespace PhoenixAdult.Sites
 
             if (!sceneURL.StartsWith("http"))
             {
-                sceneURL = Helper.GetSearchBaseURL(siteNum) + sceneURL;
+                sceneURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneURL;
             }
 
             var http = await HTTP.Request(sceneURL, cancellationToken);
@@ -140,7 +132,7 @@ namespace PhoenixAdult.Sites
             if (dateNode != null)
             {
                 var dateText = dateNode.InnerText.Replace("Released:", string.Empty).Trim();
-                if (DateTime.TryParse(dateText, out var date))
+                if (DateParser.TryParseInvariant(dateText, out var date))
                 {
                     movie.PremiereDate = date;
                     movie.ProductionYear = date.Year;
@@ -162,7 +154,7 @@ namespace PhoenixAdult.Sites
                 foreach (var actorLink in actorNodes)
                 {
                     var actorName = actorLink.InnerText.Trim();
-                    ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actorName, Type = PersonKind.Actor });
+                    ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actorName, Type = PlatformAdapter.Actor });
                 }
             }
 

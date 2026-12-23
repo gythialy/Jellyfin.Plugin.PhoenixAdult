@@ -25,22 +25,22 @@ namespace PhoenixAdult.Sites
     /// Galleries: new {base}/dyn/dla/json/movie_gallery/{id}.json,
     /// old {base}/dyn/phpauto/movie_galleries/movie_id/{id}.json.
     /// </summary>
-    public class NetworkPondo : IProviderBase
+    internal class NetworkPondo : IProviderBase
     {
         // Date style code: 042922_01, 071319-870 or 042922 01.
         private static readonly Regex MovieIdRegex = new Regex(
             @"(?<![0-9])([0-9]{6})[_\- ]([0-9]{2,3})(?![0-9])",
-            RegexOptions.CultureInvariant);
+            RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
         // 1pondo occasionally returns a hostless thumbnail URL (https:///moviepages/...).
         private static readonly Regex BrokenSchemeRegex = new Regex(
             @"^https?:///",
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
         // Resolution and frame rate are not genres; drop them from UCNAME.
         private static readonly Regex SpecGenreRegex = new Regex(
             @"^(?:[0-9]{3,4}p|[0-9]{2,4}fps)$",
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
         private static readonly string[] DateFormats =
         {
@@ -125,7 +125,7 @@ namespace PhoenixAdult.Sites
 
                 result.Add(res);
             }
-            catch (Exception e)
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
                 Logger.Error($"NetworkPondo search failed ({searchTitle}): {e.Message}");
             }
@@ -135,11 +135,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             if (siteNum == null || siteNum.Length < 2 || sceneID == null || sceneID.Length == 0)
             {
@@ -390,7 +386,7 @@ namespace PhoenixAdult.Sites
             {
                 return await Fetcher.Json(url, cancellationToken).ConfigureAwait(false);
             }
-            catch (Exception e)
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
                 Logger.Debug($"NetworkPondo fetch failed ({url}): {e.Message}");
                 return null;

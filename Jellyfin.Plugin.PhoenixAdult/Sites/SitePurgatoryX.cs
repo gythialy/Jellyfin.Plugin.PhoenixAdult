@@ -15,7 +15,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class SitePurgatoryX : IProviderBase
+    internal class SitePurgatoryX : IProviderBase
     {
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
@@ -27,9 +27,9 @@ namespace PhoenixAdult.Sites
 
             var searchResultsURLs = new List<string>();
 
-            var url = Helper.GetSearchSearchURL(siteNum) + searchTitle.ToLower();
+            var url = Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum)) + searchTitle.ToLower();
             Logger.Info($"Searching for scene: {url}");
-            var data = await HTML.ElementFromURL(url, cancellationToken, additionalSuccessStatusCodes: HttpStatusCode.Redirect).ConfigureAwait(false);
+            var data = await Fetcher.Html(url, cancellationToken, additionalSuccessStatusCodes: HttpStatusCode.Redirect).ConfigureAwait(false);
             var siteResults = data.SelectNodesSafe("//h4[contains(@class, 'content-title-wrap')]/a[contains(@class, 'content-title')]");
             if (siteResults.Count > 0)
             {
@@ -48,7 +48,7 @@ namespace PhoenixAdult.Sites
             else
             {
                 Logger.Info("Searching through Google");
-                var rootUrl = Helper.GetSearchBaseURL(siteNum);
+                var rootUrl = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum));
                 var searchResults = await GoogleSearch.GetSearchResults(searchTitle, siteNum, cancellationToken).ConfigureAwait(false);
                 foreach (var searchResult in searchResults)
                 {
@@ -81,11 +81,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             if (sceneID == null)
             {
@@ -95,7 +91,7 @@ namespace PhoenixAdult.Sites
             var sceneURL = Helper.Decode(sceneID[0]);
             if (!sceneURL.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
-                sceneURL = Helper.GetSearchBaseURL(siteNum) + sceneURL;
+                sceneURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneURL;
             }
 
             var sceneDate = string.Empty;
@@ -108,7 +104,7 @@ namespace PhoenixAdult.Sites
             result.Item.AddStudio("PurgatoryX");
 
             Logger.Info($"Loading scene {sceneURL}");
-            var sceneData = await HTML.ElementFromURL(sceneURL, cancellationToken, additionalSuccessStatusCodes: HttpStatusCode.Redirect).ConfigureAwait(false);
+            var sceneData = await Fetcher.Html(sceneURL, cancellationToken, additionalSuccessStatusCodes: HttpStatusCode.Redirect).ConfigureAwait(false);
 
             var title = sceneData.SelectSingleText("//h1[contains(@class, 'title')]");
             result.Item.Name = title;
@@ -120,7 +116,7 @@ namespace PhoenixAdult.Sites
             }
 
             var dateString = sceneData.SelectSingleText("//div[contains(@class, 'meta')]/span[1]");
-            if (DateTime.TryParseExact(dateString, "dddd MMMM dd, yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var sceneDateObj))
+            if (DateParser.TryParseExact(dateString, "dddd MMMM dd, yyyy") is DateTime sceneDateObj)
             {
                 result.Item.PremiereDate = sceneDateObj;
             }
@@ -161,11 +157,11 @@ namespace PhoenixAdult.Sites
             var sceneURL = Helper.Decode(sceneID[0]);
             if (!sceneURL.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
-                sceneURL = Helper.GetSearchBaseURL(siteNum) + sceneURL;
+                sceneURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneURL;
             }
 
             Logger.Info($"Loading scene for images {sceneURL}");
-            var sceneData = await HTML.ElementFromURL(sceneURL, cancellationToken, additionalSuccessStatusCodes: HttpStatusCode.Redirect).ConfigureAwait(false);
+            var sceneData = await Fetcher.Html(sceneURL, cancellationToken, additionalSuccessStatusCodes: HttpStatusCode.Redirect).ConfigureAwait(false);
 
             var video = sceneData.SelectSingleNode("//video[@id='main-player']");
             if (video == null)

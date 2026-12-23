@@ -5,9 +5,6 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using HtmlAgilityPack;
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Providers;
@@ -19,14 +16,14 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class SiteFittingRoom : IProviderBase
+    internal class SiteFittingRoom : IProviderBase
     {
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
             var result = new List<RemoteSearchResult>();
             string sceneId = searchTitle.Split(' ').First();
             string sceneTitle = searchTitle.Contains(" ") ? searchTitle.Split(' ')[1] : string.Empty;
-            string sceneUrl = $"{Helper.GetSearchSearchURL(siteNum)}{sceneId}/1";
+            string sceneUrl = $"{Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum))}{sceneId}/1";
 
             var httpResult = await HTTP.Request(sceneUrl, HttpMethod.Get, cancellationToken);
             if (httpResult.IsOK)
@@ -49,17 +46,13 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             string[] providerIds = sceneID[0].Split('|');
             string sceneUrl = Helper.Decode(providerIds[0]);
             if (!sceneUrl.StartsWith("http"))
             {
-                sceneUrl = Helper.GetSearchBaseURL(siteNum) + sceneUrl;
+                sceneUrl = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneUrl;
             }
 
             string sceneDate = providerIds[1];
@@ -84,7 +77,7 @@ namespace PhoenixAdult.Sites
             movie.Overview = detailsPageElements.SelectSingleNode("//p[@class='description']")?.InnerText.Trim();
             movie.AddStudio("Fitting-Room");
 
-            string tagline = Helper.GetSearchSiteName(siteNum);
+            string tagline = Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum));
             movie.AddStudio(tagline);
 
             var collectionNode = detailsPageElements.SelectSingleNode("//div[@id='list_videos_related_videos_items']/div[1]/div[2]/a");
@@ -109,7 +102,7 @@ namespace PhoenixAdult.Sites
                 }
             }
 
-            if (!string.IsNullOrEmpty(sceneDate) && DateTime.TryParse(sceneDate, out var parsedDate))
+            if (!string.IsNullOrEmpty(sceneDate) && DateParser.TryParseInvariant(sceneDate, out var parsedDate))
             {
                 movie.PremiereDate = parsedDate;
                 movie.ProductionYear = parsedDate.Year;
@@ -120,7 +113,7 @@ namespace PhoenixAdult.Sites
             {
                 string actorName = actorLink.GetAttributeValue("alt", string.Empty).Trim();
                 string actorPhotoUrl = actorLink.GetAttributeValue("src", string.Empty).Trim();
-                ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actorName, Type = PersonKind.Actor, ImageUrl = actorPhotoUrl });
+                ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actorName, Type = PlatformAdapter.Actor, ImageUrl = actorPhotoUrl });
             }
 
             var genreNodes = detailsPageElements.SelectNodes("//meta[@property='article:tag']");

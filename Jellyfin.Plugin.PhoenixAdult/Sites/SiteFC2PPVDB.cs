@@ -15,10 +15,6 @@ using PhoenixAdult.Extensions;
 using PhoenixAdult.Helpers;
 using PhoenixAdult.Helpers.Utils;
 
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
-
 namespace PhoenixAdult.Sites
 {
     /// <summary>
@@ -27,21 +23,21 @@ namespace PhoenixAdult.Sites
     /// Strong Cloudflare protection, so both the original layout selectors
     /// and a generic "label: value" scan are kept.
     /// </summary>
-    public class SiteFC2PPVDB : IProviderBase
+    internal class SiteFC2PPVDB : IProviderBase
     {
         private const string SiteName = "FC2PPVDB";
 
         private static readonly Regex Fc2NumberRegex = new Regex(
             @"(?:FC2[-_\s]?(?:PPV)?[-_\s]?)?(?<num>[0-9]{6,8})",
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
         private static readonly Regex ArticleRegex = new Regex(
             @"/articles/(?<id>[0-9]+)",
-            RegexOptions.CultureInvariant);
+            RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
         private static readonly Regex RuntimeRegex = new Regex(
             @"(?:(?<h>[0-9]+)\u6642\u9593)?(?:(?<m>[0-9]+)\u5206)?(?:(?<s>[0-9]+)\u79d2)?",
-            RegexOptions.CultureInvariant);
+            RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
@@ -73,7 +69,7 @@ namespace PhoenixAdult.Sites
                     return result;
                 }
 
-                var searchUrl = $"{Helper.GetSearchBaseURL(siteNum)}/?s={Uri.EscapeDataString(searchTitle.Trim())}";
+                var searchUrl = $"{Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))}/?s={Uri.EscapeDataString(searchTitle.Trim())}";
                 var searchDoc = await LoadDocument(searchUrl, cancellationToken).ConfigureAwait(false);
                 if (searchDoc == null)
                 {
@@ -105,7 +101,7 @@ namespace PhoenixAdult.Sites
                     });
                 }
             }
-            catch (Exception e)
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
                 Logger.Error($"FC2PPVDB search error: \"{searchTitle}\" ({e.Message})");
             }
@@ -115,11 +111,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             if (siteNum == null || sceneID == null || sceneID.Length == 0)
             {
@@ -175,7 +167,7 @@ namespace PhoenixAdult.Sites
             {
                 foreach (var actress in SplitValues(actresses))
                 {
-                    people.Add(new PersonInfo { Name = actress, Type = PersonKind.Actor });
+                    people.Add(new PersonInfo { Name = actress, Type = PlatformAdapter.Actor });
                 }
             }
 
@@ -259,7 +251,7 @@ namespace PhoenixAdult.Sites
         }
 
         private static string BuildArticleUrl(int[] siteNum, string id)
-            => $"{Helper.GetSearchBaseURL(siteNum)}/articles/{id}";
+            => $"{Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))}/articles/{id}";
 
         private static string ResolveUrl(int[] siteNum, string sceneId)
         {
@@ -291,7 +283,7 @@ namespace PhoenixAdult.Sites
                 var title = doc.SelectSingleText("//title");
                 return string.IsNullOrEmpty(title) ? null : doc;
             }
-            catch (Exception e)
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
                 Logger.Error($"FC2PPVDB load error: \"{url}\" ({e.Message})");
                 return null;

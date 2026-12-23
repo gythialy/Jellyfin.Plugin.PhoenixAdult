@@ -4,9 +4,6 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using HtmlAgilityPack;
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Providers;
@@ -18,13 +15,13 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class SiteMelenaMariaRya : IProviderBase
+    internal class SiteMelenaMariaRya : IProviderBase
     {
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
             var result = new List<RemoteSearchResult>();
             var sceneID = searchTitle.Split(' ')[0];
-            var sceneURL = Helper.GetSearchSearchURL(siteNum) + sceneID;
+            var sceneURL = Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum)) + sceneID;
             var http = await HTTP.Request(sceneURL, cancellationToken);
             if (http.IsOK)
             {
@@ -47,11 +44,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
             var movie = (Movie)result.Item;
             var sceneURL = Helper.Decode(sceneID[0]);
             var http = await HTTP.Request(sceneURL, cancellationToken);
@@ -71,12 +64,12 @@ namespace PhoenixAdult.Sites
             movie.AddStudio("Melena Maria Rya");
             movie.AddCollection("Melena Maria Rya");
             movie.AddGenre("European");
-            result.AddPerson(new PersonInfo { Name = "Melena Maria Rya", Type = PersonKind.Actor });
+            result.AddPerson(new PersonInfo { Name = "Melena Maria Rya", Type = PlatformAdapter.Actor });
 
             var match = Regex.Match(title, @" with ([A-Z][a-z]+ [A-Z][a-z]+)$", RegexOptions.IgnoreCase);
             if (match.Success)
             {
-                result.AddPerson(new PersonInfo { Name = match.Groups[1].Value, Type = PersonKind.Actor });
+                result.AddPerson(new PersonInfo { Name = match.Groups[1].Value, Type = PlatformAdapter.Actor });
             }
 
             return result;

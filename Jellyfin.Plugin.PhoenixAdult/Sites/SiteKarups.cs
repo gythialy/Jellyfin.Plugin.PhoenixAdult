@@ -6,9 +6,6 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using HtmlAgilityPack;
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Providers;
@@ -19,7 +16,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class SiteKarups : IProviderBase
+    internal class SiteKarups : IProviderBase
     {
         private const string SiteName = "Karups";
 
@@ -28,7 +25,7 @@ namespace PhoenixAdult.Sites
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
             var searchUrl = $"{BaseUrl}/search/{searchTitle.Replace(" ", "-")}/";
-            var doc = await HTML.ElementFromURL(searchUrl, cancellationToken, null, this.GetCookies());
+            var doc = await Fetcher.Html(searchUrl, cancellationToken, null, this.GetCookies());
 
             var actressLink = doc.SelectSingleNode("//div[@class='item-inside']//a");
             if (actressLink == null)
@@ -37,7 +34,7 @@ namespace PhoenixAdult.Sites
             }
 
             var actressPageUrl = actressLink.GetAttributeValue("href", string.Empty);
-            doc = await HTML.ElementFromURL(actressPageUrl, cancellationToken, null, this.GetCookies());
+            doc = await Fetcher.Html(actressPageUrl, cancellationToken, null, this.GetCookies());
 
             var searchResults = new List<RemoteSearchResult>();
             var nodes = doc.SelectNodes("//div[contains(@class, 'listing-videos')]//div[@class='item']");
@@ -83,13 +80,9 @@ namespace PhoenixAdult.Sites
                 sceneUrl = $"{BaseUrl}{sceneUrl}";
             }
 
-            var doc = await HTML.ElementFromURL(sceneUrl, cancellationToken, null, this.GetCookies());
+            var doc = await Fetcher.Html(sceneUrl, cancellationToken, null, this.GetCookies());
 
-            var metadataResult = new MetadataResult<BaseItem>
-            {
-                Item = new Movie(),
-                HasMetadata = true,
-            };
+            var metadataResult = SceneResult.PopulatedMetadata();
 
             metadataResult.Item.ExternalId = sceneUrl;
             metadataResult.Item.Name = doc.SelectSingleNode("//h1//span[@class='title']").InnerText.Trim();
@@ -100,7 +93,7 @@ namespace PhoenixAdult.Sites
             }
 
             metadataResult.Item.AddStudio(SiteName);
-            metadataResult.Item.AddStudio(Helper.GetSearchSiteName(siteNum));
+            metadataResult.Item.AddStudio(Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum)));
 
             var tagline = doc.SelectSingleNode("//h1//span[@class='sup-title']//span").InnerText.Trim();
             metadataResult.Item.Tagline = tagline;
@@ -124,9 +117,9 @@ namespace PhoenixAdult.Sites
                 {
                     var actorName = actor.InnerText.Trim();
                     var actorPageUrl = actor.GetAttributeValue("href", string.Empty);
-                    var actorDoc = await HTML.ElementFromURL(actorPageUrl, cancellationToken, null, this.GetCookies());
+                    var actorDoc = await Fetcher.Html(actorPageUrl, cancellationToken, null, this.GetCookies());
                     var actorPhotoUrl = actorDoc.SelectSingleNode("//div[@class='model-thumb']//img").GetAttributeValue("src", string.Empty);
-                    metadataResult.AddPerson(new PersonInfo { Name = actorName, ImageUrl = actorPhotoUrl, Type = PersonKind.Actor });
+                    metadataResult.AddPerson(new PersonInfo { Name = actorName, ImageUrl = actorPhotoUrl, Type = PlatformAdapter.Actor });
                 }
             }
 
@@ -141,7 +134,7 @@ namespace PhoenixAdult.Sites
                 sceneUrl = $"{BaseUrl}{sceneUrl}";
             }
 
-            var doc = await HTML.ElementFromURL(sceneUrl, cancellationToken, null, this.GetCookies());
+            var doc = await Fetcher.Html(sceneUrl, cancellationToken, null, this.GetCookies());
 
             var xpaths = new[]
             {

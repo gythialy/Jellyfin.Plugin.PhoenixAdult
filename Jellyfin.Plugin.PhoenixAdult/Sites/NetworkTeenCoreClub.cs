@@ -4,9 +4,6 @@ using System.Linq;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Providers;
@@ -19,7 +16,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class NetworkTeenCoreClub : IProviderBase
+    internal class NetworkTeenCoreClub : IProviderBase
     {
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
@@ -31,7 +28,7 @@ namespace PhoenixAdult.Sites
                 searchTitle = searchTitle.Replace(sceneId, string.Empty).Trim();
             }
 
-            string url = $"{Helper.GetSearchSearchURL(siteNum)}videos/browse/search/{Uri.EscapeDataString(searchTitle)}?page=1&sg=false&sort=release&video_type=scene&lang=en&site_id=10&genre=0&dach=false";
+            string url = $"{Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum))}videos/browse/search/{Uri.EscapeDataString(searchTitle)}?page=1&sg=false&sort=release&video_type=scene&lang=en&site_id=10&genre=0&dach=false";
             var httpResult = await HTTP.Request(url, HttpMethod.Get, cancellationToken);
             if (!httpResult.IsOK)
             {
@@ -46,13 +43,13 @@ namespace PhoenixAdult.Sites
                 {
                     string titleNoFormatting = searchResult["title"]["en"].ToString();
                     string releaseDate = string.Empty;
-                    if (DateTime.TryParse(searchResult["publication_date"].ToString(), out var parsedDate))
+                    if (DateParser.TryParseInvariant(searchResult["publication_date"].ToString(), out var parsedDate))
                     {
                         releaseDate = parsedDate.ToString("yyyy-MM-dd");
                     }
 
                     string searchId = searchResult["id"].ToString();
-                    string curId = Helper.Encode($"{Helper.GetSearchSearchURL(siteNum)}/videodetail/{searchId}");
+                    string curId = Helper.Encode($"{Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum))}/videodetail/{searchId}");
 
                     var actors = searchResult["actors"].Select(a => a["name"].ToString());
                     string actorsList = string.Join(", ", actors);
@@ -60,7 +57,7 @@ namespace PhoenixAdult.Sites
                     result.Add(new RemoteSearchResult
                     {
                         ProviderIds = { { Plugin.Instance.Name, curId } },
-                        Name = $"{titleNoFormatting} ({actorsList}) [{Helper.GetSearchSiteName(siteNum)}] {releaseDate}",
+                        Name = $"{titleNoFormatting} ({actorsList}) [{Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum))}] {releaseDate}",
                         SearchProviderName = Plugin.Instance.Name,
                     });
                 }
@@ -71,11 +68,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             string sceneUrl = Helper.Decode(sceneID[0]);
             var httpResult = await HTTP.Request(sceneUrl, HttpMethod.Get, cancellationToken);
@@ -101,7 +94,7 @@ namespace PhoenixAdult.Sites
             {
                 string actorName = actorData["name"].ToString();
                 actors.Add(actorName);
-                ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actorName, Type = PersonKind.Actor });
+                ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actorName, Type = PlatformAdapter.Actor });
             }
 
             if (movie.Name.ToLower().StartsWith("bic_"))
@@ -120,7 +113,7 @@ namespace PhoenixAdult.Sites
                 }
             }
 
-            if (DateTime.TryParse(video["publication_date"].ToString(), out var parsedDate))
+            if (DateParser.TryParseInvariant(video["publication_date"].ToString(), out var parsedDate))
             {
                 movie.PremiereDate = parsedDate;
                 movie.ProductionYear = parsedDate.Year;

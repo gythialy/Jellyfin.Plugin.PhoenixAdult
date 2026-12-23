@@ -39,7 +39,7 @@ namespace PhoenixAdult.Helpers.Utils
 
         private static readonly Regex PushRegex = new Regex(
             @"(?<![\w$])(?:self\s*\.\s*__next_f|\(\s*self\s*\.\s*__next_f\s*=\s*self\s*\.\s*__next_f\s*\|\|\s*\[\s*\]\s*\))\s*\.\s*push\s*\(",
-            RegexOptions.CultureInvariant);
+            RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
         private static readonly ConcurrentDictionary<Type, List<TargetMember>> MemberCache =
             new ConcurrentDictionary<Type, List<TargetMember>>();

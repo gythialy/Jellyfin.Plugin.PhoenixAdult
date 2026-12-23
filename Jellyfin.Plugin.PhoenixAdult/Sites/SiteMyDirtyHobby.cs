@@ -6,9 +6,6 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using HtmlAgilityPack;
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Providers;
@@ -22,7 +19,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class SiteMyDirtyHobby : IProviderBase
+    internal class SiteMyDirtyHobby : IProviderBase
     {
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
@@ -31,7 +28,7 @@ namespace PhoenixAdult.Sites
                 { "Content-Type", "application/json" },
             };
             var result = new List<RemoteSearchResult>();
-            var searchUrl = Helper.GetSearchSearchURL(siteNum);
+            var searchUrl = Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum));
             var searchBody = JsonConvert.SerializeObject(new { country = "us", keyword = searchTitle, user_language = "en" });
 
             var http = await HTTP.Request(searchUrl, HttpMethod.Post, new StringContent(searchBody), headers, null, cancellationToken);
@@ -53,14 +50,14 @@ namespace PhoenixAdult.Sites
                         var userVideoId = (string)item["uv_id"];
                         var userNickname = (string)item["nick"];
                         var cleanTitle = Regex.Replace(titleNoFormatting, @"[^-A-z0-9]+", "-").ToLower();
-                        var sceneURL = $"{Helper.GetSearchBaseURL(siteNum)}/profil/{userId}-{userNickname}/videos/{userVideoId}-{cleanTitle}";
+                        var sceneURL = $"{Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))}/profil/{userId}-{userNickname}/videos/{userVideoId}-{cleanTitle}";
                         var curID = Helper.Encode(sceneURL);
 
                         var date = (string)item["onlineAt"];
                         var releaseDate = string.Empty;
                         if (!string.IsNullOrEmpty(date))
                         {
-                            if (DateTime.TryParseExact(date, "dd/MM/yy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsedDate))
+                            if (DateParser.TryParseExact(date, "dd/MM/yy") is DateTime parsedDate)
                             {
                                 releaseDate = parsedDate.ToString("yyyy-MM-dd");
                             }
@@ -69,7 +66,7 @@ namespace PhoenixAdult.Sites
                         result.Add(new RemoteSearchResult
                         {
                             ProviderIds = { { Plugin.Instance.Name, curID } },
-                            Name = $"{Helper.ParseTitle(titleNoFormatting, siteNum)} [{Helper.GetSearchSiteName(siteNum)}/{userNickname}] {releaseDate}",
+                            Name = $"{Helper.ParseTitle(titleNoFormatting, siteNum)} [{Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum))}/{userNickname}] {releaseDate}",
                             SearchProviderName = Plugin.Instance.Name,
                             ImageUrl = (string)item["thumb_278_156"],
                         });
@@ -82,11 +79,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
             var movie = (Movie)result.Item;
 
             var json = await this.GetPageJson(Helper.Decode(sceneID[0]), cancellationToken);
@@ -109,7 +102,7 @@ namespace PhoenixAdult.Sites
             }
 
             var date = (string)videoPageElements.SelectToken("subtitle.text");
-            if (!string.IsNullOrEmpty(date) && DateTime.TryParse(date.Trim(), out var parsedDate))
+            if (!string.IsNullOrEmpty(date) && DateParser.TryParseInvariant(date.Trim(), out var parsedDate))
             {
                 movie.PremiereDate = parsedDate;
                 movie.ProductionYear = parsedDate.Year;
@@ -126,7 +119,7 @@ namespace PhoenixAdult.Sites
 
             var actorName = (string)userPageElements.SelectToken("title");
             var actorPhotoURL = (string)userPageElements.SelectToken("thumbImg.src");
-            result.AddPerson(new PersonInfo { Name = actorName.Trim(), Type = PersonKind.Actor, ImageUrl = actorPhotoURL });
+            result.AddPerson(new PersonInfo { Name = actorName.Trim(), Type = PlatformAdapter.Actor, ImageUrl = actorPhotoURL });
 
             return result;
         }

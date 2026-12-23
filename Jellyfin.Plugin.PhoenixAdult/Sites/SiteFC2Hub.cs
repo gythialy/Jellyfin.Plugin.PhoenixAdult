@@ -16,10 +16,6 @@ using PhoenixAdult.Extensions;
 using PhoenixAdult.Helpers;
 using PhoenixAdult.Helpers.Utils;
 
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
-
 namespace PhoenixAdult.Sites
 {
     /// <summary>
@@ -28,21 +24,21 @@ namespace PhoenixAdult.Sites
     /// detail /video/{a}/id{b}/. Metadata comes from JSON-LD, with HTML selectors as fallback.
     /// The site is behind Cloudflare, so it goes through Fetcher.
     /// </summary>
-    public class SiteFC2Hub : IProviderBase
+    internal class SiteFC2Hub : IProviderBase
     {
         private const string SiteName = "FC2Hub";
 
         private static readonly Regex Fc2NumberRegex = new Regex(
             @"(?:FC2[-_\s]?(?:PPV)?[-_\s]?)?(?<num>[0-9]{6,8})",
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
         private static readonly Regex VideoPathRegex = new Regex(
             @"/video/(?<video>[0-9]+)/id(?<num>[0-9]+)",
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
         private static readonly Regex IsoDurationRegex = new Regex(
             @"^P(?:(?<d>[0-9]+)D)?(?:T(?:(?<h>[0-9]+)H)?(?:(?<m>[0-9]+)M)?(?:(?<s>[0-9]+)S)?)?$",
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
@@ -57,7 +53,7 @@ namespace PhoenixAdult.Sites
                 var hit = VideoPathRegex.Match(searchTitle);
                 if (hit.Success)
                 {
-                    var directUrl = $"{Helper.GetSearchBaseURL(siteNum)}/video/{hit.Groups["video"].Value}/id{hit.Groups["num"].Value}/";
+                    var directUrl = $"{Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))}/video/{hit.Groups["video"].Value}/id{hit.Groups["num"].Value}/";
                     return await ParseSingleResult(siteNum, directUrl, cancellationToken).ConfigureAwait(false);
                 }
 
@@ -67,7 +63,7 @@ namespace PhoenixAdult.Sites
                     return result;
                 }
 
-                var searchUrl = Helper.GetSearchSearchURL(siteNum) + Uri.EscapeDataString(number);
+                var searchUrl = Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum)) + Uri.EscapeDataString(number);
                 var page = await LoadPage(searchUrl, cancellationToken).ConfigureAwait(false);
                 if (page == null)
                 {
@@ -114,7 +110,7 @@ namespace PhoenixAdult.Sites
                     });
                 }
             }
-            catch (Exception e)
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
                 Logger.Error($"FC2Hub search error: \"{searchTitle}\" ({e.Message})");
             }
@@ -124,11 +120,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             if (siteNum == null || sceneID == null || sceneID.Length == 0)
             {
@@ -212,7 +204,7 @@ namespace PhoenixAdult.Sites
 
             foreach (var actor in ld.Actors)
             {
-                people.Add(new PersonInfo { Name = actor, Type = PersonKind.Actor });
+                people.Add(new PersonInfo { Name = actor, Type = PlatformAdapter.Actor });
             }
 
             if (DateTime.TryParse(ld.ReleaseDate, CultureInfo.InvariantCulture, DateTimeStyles.None, out var published))
@@ -336,7 +328,7 @@ namespace PhoenixAdult.Sites
                 var title = doc.SelectSingleText("//title");
                 return string.IsNullOrEmpty(title) ? null : doc;
             }
-            catch (Exception e)
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
                 Logger.Error($"FC2Hub load error: \"{url}\" ({e.Message})");
                 return null;
@@ -359,7 +351,7 @@ namespace PhoenixAdult.Sites
                     return (url, solved);
                 }
             }
-            catch (Exception e)
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
                 Logger.Error($"FC2Hub page error: \"{url}\" ({e.Message})");
             }
@@ -383,7 +375,7 @@ namespace PhoenixAdult.Sites
             var pair = Regex.Match(value, @"^(?<video>[0-9]+)[-_](?<num>[0-9]+)$", RegexOptions.CultureInvariant);
             if (pair.Success)
             {
-                return $"{Helper.GetSearchBaseURL(siteNum)}/video/{pair.Groups["video"].Value}/id{pair.Groups["num"].Value}/{pair.Groups["num"].Value}";
+                return $"{Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))}/video/{pair.Groups["video"].Value}/id{pair.Groups["num"].Value}/{pair.Groups["num"].Value}";
             }
 
             return string.Empty;

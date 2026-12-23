@@ -5,9 +5,6 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using HtmlAgilityPack;
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Providers;
@@ -18,7 +15,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class SiteInTheCrack : IProviderBase
+    internal class SiteInTheCrack : IProviderBase
     {
         private const string SiteName = "InTheCrack";
         private const string BaseUrl = "https://www.inthecrack.com";
@@ -46,7 +43,7 @@ namespace PhoenixAdult.Sites
                 // ignored
             }
 
-            var doc = await HTML.ElementFromURL($"{BaseUrl}/collections/{searchTitle[0]}", cancellationToken);
+            var doc = await Fetcher.Html($"{BaseUrl}/collections/{searchTitle[0]}", cancellationToken);
 
             var nodes = doc.SelectNodes("//ul[@class='collectionGridLayout']/li");
             if (nodes != null)
@@ -57,7 +54,7 @@ namespace PhoenixAdult.Sites
                     if (discoveredName.Contains(searchTitle))
                     {
                         var modelLink = node.SelectSingleNode(".//a").GetAttributeValue("href", string.Empty);
-                        var modelDoc = await HTML.ElementFromURL($"{BaseUrl}{modelLink}", cancellationToken);
+                        var modelDoc = await Fetcher.Html($"{BaseUrl}{modelLink}", cancellationToken);
 
                         var modelNodes = modelDoc.SelectNodes("//ul[@class='Models']/li");
                         if (modelNodes != null)
@@ -97,13 +94,9 @@ namespace PhoenixAdult.Sites
                 sceneUrl = $"{BaseUrl}{sceneUrl}";
             }
 
-            var doc = await HTML.ElementFromURL(sceneUrl, cancellationToken);
+            var doc = await Fetcher.Html(sceneUrl, cancellationToken);
 
-            var metadataResult = new MetadataResult<BaseItem>
-            {
-                Item = new Movie(),
-                HasMetadata = true,
-            };
+            var metadataResult = SceneResult.PopulatedMetadata();
             metadataResult.Item.ExternalId = sceneUrl;
             metadataResult.Item.Name = doc.SelectSingleNode("//h2//span").InnerText.Trim();
 
@@ -113,7 +106,7 @@ namespace PhoenixAdult.Sites
                 metadataResult.Item.Overview = summaryNode.InnerText.Trim();
             }
 
-            metadataResult.Item.AddStudio(Helper.GetSearchSiteName(siteNum));
+            metadataResult.Item.AddStudio(Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum)));
 
             metadataResult.Item.OfficialRating = "XXX";
             metadataResult.Item.SetProviderId(Plugin.Instance.Name, sceneUrl);
@@ -132,7 +125,7 @@ namespace PhoenixAdult.Sites
             foreach (var actorLink in actorList)
             {
                 var actorName = actorLink.Trim();
-                metadataResult.AddPerson(new PersonInfo { Name = actorName, Type = PersonKind.Actor });
+                metadataResult.AddPerson(new PersonInfo { Name = actorName, Type = PlatformAdapter.Actor });
             }
 
             return metadataResult;
@@ -147,7 +140,7 @@ namespace PhoenixAdult.Sites
                 sceneUrl = $"{BaseUrl}{sceneUrl}";
             }
 
-            var doc = await HTML.ElementFromURL(sceneUrl, cancellationToken);
+            var doc = await Fetcher.Html(sceneUrl, cancellationToken);
 
             var scenePic = $"{BaseUrl}{doc.SelectSingleNode("//style").InnerText.Split('\'')[1].Trim()}";
 

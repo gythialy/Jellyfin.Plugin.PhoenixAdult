@@ -6,9 +6,6 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using HtmlAgilityPack;
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Providers;
@@ -20,7 +17,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class NetworkPornWorld : IProviderBase
+    internal class NetworkPornWorld : IProviderBase
     {
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
@@ -43,7 +40,7 @@ namespace PhoenixAdult.Sites
                         {
                             string titleNoFormatting = node.SelectSingleNode(".//div[@class='card-scene__text']/a")?.InnerText.Trim();
                             string sceneDateStr = node.SelectSingleNode(".//div[@class=\"label label--time\"][2]")?.InnerText.Trim();
-                            if (DateTime.TryParse(sceneDateStr, out var sceneDate))
+                            if (DateParser.TryParseInvariant(sceneDateStr, out var sceneDate))
                             {
                                 if (Math.Abs((searchDate.Value - sceneDate).Days) < 3)
                                 {
@@ -52,9 +49,9 @@ namespace PhoenixAdult.Sites
                                     result.Add(new RemoteSearchResult
                                     {
                                         ProviderIds = { { Plugin.Instance.Name, curId } },
-                                        Name = $"{titleNoFormatting} [{Helper.GetSearchSiteName(siteNum)}] {sceneDateStr}",
+                                        Name = $"{titleNoFormatting} [{Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum))}] {sceneDateStr}",
                                         SearchProviderName = Plugin.Instance.Name,
-                                        ImageUrl = Helper.GetImageURL(node, Helper.GetSearchBaseURL(siteNum)),
+                                        ImageUrl = Helper.GetImageURL(node, Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))),
                                     });
                                 }
                             }
@@ -73,7 +70,7 @@ namespace PhoenixAdult.Sites
 
                 if (sceneId != null)
                 {
-                    string url = $"{Helper.GetSearchBaseURL(siteNum)}/watch/{sceneId}";
+                    string url = $"{Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))}/watch/{sceneId}";
                     var httpResult = await HTTP.Request(url, HttpMethod.Get, cancellationToken);
                     if (httpResult.IsOK)
                     {
@@ -92,7 +89,7 @@ namespace PhoenixAdult.Sites
                 else
                 {
                     // Current template: /videos?q={term} with article.card.scene cards.
-                    string searchUrl = Helper.GetSearchSearchURL(siteNum) + Uri.EscapeDataString(searchTitle.Replace(' ', '+'));
+                    string searchUrl = Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum)) + Uri.EscapeDataString(searchTitle.Replace(' ', '+'));
                     var httpResult = await HTTP.Request(searchUrl, HttpMethod.Get, cancellationToken);
                     if (httpResult.IsOK)
                     {
@@ -127,7 +124,7 @@ namespace PhoenixAdult.Sites
                                 if (dateNode != null)
                                 {
                                     var dateText = dateNode.InnerText.Trim();
-                                    if (DateTime.TryParse(dateText, out var parsedDate))
+                                    if (DateParser.TryParseInvariant(dateText, out var parsedDate))
                                     {
                                         releaseDate = parsedDate.ToString("yyyy-MM-dd");
                                     }
@@ -137,9 +134,9 @@ namespace PhoenixAdult.Sites
                                 result.Add(new RemoteSearchResult
                                 {
                                     ProviderIds = { { Plugin.Instance.Name, curId } },
-                                    Name = $"{titleNoFormatting} [{Helper.GetSearchSiteName(siteNum)}] {releaseDate}".Trim(),
+                                    Name = $"{titleNoFormatting} [{Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum))}] {releaseDate}".Trim(),
                                     SearchProviderName = Plugin.Instance.Name,
-                                    ImageUrl = Helper.GetImageURL(node, Helper.GetSearchBaseURL(siteNum)),
+                                    ImageUrl = Helper.GetImageURL(node, Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))),
                                 });
                             }
                         }
@@ -152,16 +149,12 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             string sceneUrl = Helper.Decode(sceneID[0]);
             if (!sceneUrl.StartsWith("http"))
             {
-                sceneUrl = Helper.GetSearchBaseURL(siteNum) + sceneUrl;
+                sceneUrl = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneUrl;
             }
 
             var httpResult = await HTTP.Request(sceneUrl, HttpMethod.Get, cancellationToken);
@@ -183,11 +176,11 @@ namespace PhoenixAdult.Sites
             }
 
             movie.AddStudio("PornWorld");
-            string tagline = Helper.GetSearchSiteName(siteNum);
+            string tagline = Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum));
             movie.AddStudio(tagline);
 
             var dateNode = detailsPageElements.SelectSingleNode("//i[contains(@class, 'bi-calendar')]");
-            if (dateNode != null && DateTime.TryParse(dateNode.InnerText.Trim(), out var parsedDate))
+            if (dateNode != null && DateParser.TryParseInvariant(dateNode.InnerText.Trim(), out var parsedDate))
             {
                 movie.PremiereDate = parsedDate;
                 movie.ProductionYear = parsedDate.Year;
@@ -207,7 +200,7 @@ namespace PhoenixAdult.Sites
             {
                 foreach (var actor in actorNodes)
                 {
-                    ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actor.InnerText.Trim(), Type = PersonKind.Actor });
+                    ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actor.InnerText.Trim(), Type = PlatformAdapter.Actor });
                 }
             }
 
@@ -220,7 +213,7 @@ namespace PhoenixAdult.Sites
             string sceneUrl = Helper.Decode(sceneID[0]);
             if (!sceneUrl.StartsWith("http"))
             {
-                sceneUrl = Helper.GetSearchBaseURL(siteNum) + sceneUrl;
+                sceneUrl = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneUrl;
             }
 
             var httpResult = await HTTP.Request(sceneUrl, HttpMethod.Get, cancellationToken);

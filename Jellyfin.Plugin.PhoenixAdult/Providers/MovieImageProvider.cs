@@ -42,6 +42,15 @@ namespace PhoenixAdult.Providers
         public async Task<IEnumerable<RemoteImageInfo>> GetImages(BaseItem item, CancellationToken cancellationToken)
 #endif
         {
+            return await GetImagesCore(item, cancellationToken).ConfigureAwait(false);
+        }
+
+        /// <summary>Host-independent image lookup, callable from sites on both hosts.</summary>
+        /// <param name="item">Item with this plugin's provider id.</param>
+        /// <param name="cancellationToken">Cancellation token.</param>
+        /// <returns>The remote images.</returns>
+        public async Task<IEnumerable<RemoteImageInfo>> GetImagesCore(BaseItem item, CancellationToken cancellationToken)
+        {
             IEnumerable<RemoteImageInfo> images = new List<RemoteImageInfo>();
             if (item == null)
             {
@@ -66,7 +75,7 @@ namespace PhoenixAdult.Providers
             {
                 try
                 {
-                    images = await provider.GetImages(siteNum, curID.Skip(2).ToArray(), item, cancellationToken).ConfigureAwait(false);
+                    images = await provider.GetImages(SiteKey.FromLegacy(siteNum), curID.Skip(2).ToArray(), item, cancellationToken).ConfigureAwait(false);
                 }
                 catch (Exception e)
                 {

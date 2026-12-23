@@ -15,7 +15,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class SitePlayboyPlus : IProviderBase
+    internal class SitePlayboyPlus : IProviderBase
     {
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
@@ -31,9 +31,9 @@ namespace PhoenixAdult.Sites
                 return result;
             }
 
-            var url = $"{Helper.GetSearchSearchURL(siteNum)}?x-algolia-application-id=TSMKFA364Q&x-algolia-api-key={apiKEY}";
+            var url = $"{Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum))}?x-algolia-application-id=TSMKFA364Q&x-algolia-api-key={apiKEY}";
             var searchParams = $"query={searchTitle.Replace("'", string.Empty, StringComparison.OrdinalIgnoreCase)}";
-            var searchData = await NetworkGammaEnt.GetDataFromAPI(url, "all_scenes", Helper.GetSearchBaseURL(siteNum), searchParams, cancellationToken).ConfigureAwait(false);
+            var searchData = await NetworkGammaEnt.GetDataFromAPI(url, "all_scenes", Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)), searchParams, cancellationToken).ConfigureAwait(false);
             if (searchData == null)
             {
                 return result;
@@ -47,7 +47,7 @@ namespace PhoenixAdult.Sites
                     Name = (string)searchResult["title"],
                 };
 
-                if (searchResult["release_date"] != null && DateTime.TryParse((string)searchResult["release_date"], out var sceneDateObj))
+                if (searchResult["release_date"] != null && DateParser.TryParseInvariant((string)searchResult["release_date"], out var sceneDateObj))
                 {
                     res.PremiereDate = sceneDateObj;
                 }
@@ -78,11 +78,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             if (sceneID == null)
             {
@@ -95,8 +91,8 @@ namespace PhoenixAdult.Sites
                 return result;
             }
 
-            var url = $"{Helper.GetSearchSearchURL(siteNum)}?x-algolia-application-id=TSMKFA364Q&x-algolia-api-key={apiKEY}";
-            var sceneData = await NetworkGammaEnt.GetDataFromAPI(url, "all_scenes", Helper.GetSearchBaseURL(siteNum), $"filters=clip_id={sceneID[0]}", cancellationToken).ConfigureAwait(false);
+            var url = $"{Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum))}?x-algolia-application-id=TSMKFA364Q&x-algolia-api-key={apiKEY}";
+            var sceneData = await NetworkGammaEnt.GetDataFromAPI(url, "all_scenes", Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)), $"filters=clip_id={sceneID[0]}", cancellationToken).ConfigureAwait(false);
             if (sceneData == null)
             {
                 return result;
@@ -105,7 +101,7 @@ namespace PhoenixAdult.Sites
             sceneData = (JObject)sceneData["results"].First["hits"].First;
 
             var movie = (Movie)result.Item;
-            movie.ExternalId = Helper.GetSearchBaseURL(siteNum) + $"/en/video/0/{sceneID[0]}/";
+            movie.ExternalId = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + $"/en/video/0/{sceneID[0]}/";
             movie.Name = (string)sceneData["title"];
 
             var description = (string)sceneData["description"];
@@ -126,7 +122,7 @@ namespace PhoenixAdult.Sites
                 movie.AddStudio(studioName);
             }
 
-            if (sceneID.Length > 2 && DateTime.TryParseExact(sceneID[2], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var sceneDateObj))
+            if (sceneID.Length > 2 && DateParser.TryParseExact(sceneID[2], "yyyy-MM-dd") is DateTime sceneDateObj)
             {
                 movie.PremiereDate = sceneDateObj;
                 movie.ProductionYear = sceneDateObj.Year;
@@ -174,8 +170,8 @@ namespace PhoenixAdult.Sites
                 return result;
             }
 
-            var url = $"{Helper.GetSearchSearchURL(siteNum)}?x-algolia-application-id=TSMKFA364Q&x-algolia-api-key={apiKEY}";
-            var sceneData = await NetworkGammaEnt.GetDataFromAPI(url, "all_scenes", Helper.GetSearchBaseURL(siteNum), $"filters=clip_id={sceneID[0]}", cancellationToken).ConfigureAwait(false);
+            var url = $"{Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum))}?x-algolia-application-id=TSMKFA364Q&x-algolia-api-key={apiKEY}";
+            var sceneData = await NetworkGammaEnt.GetDataFromAPI(url, "all_scenes", Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)), $"filters=clip_id={sceneID[0]}", cancellationToken).ConfigureAwait(false);
             if (sceneData == null)
             {
                 return result;

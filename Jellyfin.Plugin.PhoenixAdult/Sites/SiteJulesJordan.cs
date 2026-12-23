@@ -15,7 +15,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class SiteJulesJordan : IProviderBase
+    internal class SiteJulesJordan : IProviderBase
     {
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
@@ -29,8 +29,8 @@ namespace PhoenixAdult.Sites
             // so search the first two words, which are the actors.
             var searchQuery = Helper.GetSearchTitle(searchTitle, 2);
 
-            var url = Helper.GetSearchSearchURL(siteNum) + Uri.EscapeDataString(searchQuery);
-            var data = await HTML.ElementFromURL(url, cancellationToken).ConfigureAwait(false);
+            var url = Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum)) + Uri.EscapeDataString(searchQuery);
+            var data = await Fetcher.Html(url, cancellationToken).ConfigureAwait(false);
 
             // Current template: div.jj-content-card with a.jj-card-thumb, .jj-card-title and .jj-card-date.
             var searchResults = data.SelectNodesSafe("//div[contains(@class, 'jj-content-card')]");
@@ -84,11 +84,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             if (sceneID == null)
             {
@@ -105,10 +101,10 @@ namespace PhoenixAdult.Sites
 
             if (!sceneURL.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
-                sceneURL = Helper.GetSearchBaseURL(siteNum) + sceneURL;
+                sceneURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneURL;
             }
 
-            var sceneData = await HTML.ElementFromURL(sceneURL, cancellationToken).ConfigureAwait(false);
+            var sceneData = await Fetcher.Html(sceneURL, cancellationToken).ConfigureAwait(false);
 
             result.Item.ExternalId = sceneURL;
             result.HasMetadata = true;
@@ -125,7 +121,7 @@ namespace PhoenixAdult.Sites
 
             if (!string.IsNullOrEmpty(sceneDate))
             {
-                if (DateTime.TryParseExact(sceneDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var sceneDateObj))
+                if (DateParser.TryParseExact(sceneDate, "yyyy-MM-dd") is DateTime sceneDateObj)
                 {
                     result.Item.PremiereDate = sceneDateObj;
                 }
@@ -174,7 +170,7 @@ namespace PhoenixAdult.Sites
                 var href = actorLink.GetAttributeValue("href", string.Empty);
                 if (!string.IsNullOrEmpty(href))
                 {
-                    var actorPage = await HTML.ElementFromURL(href, cancellationToken).ConfigureAwait(false);
+                    var actorPage = await Fetcher.Html(href, cancellationToken).ConfigureAwait(false);
                     var actorPhotoNode = actorPage.SelectSingleNode("//img[contains(@class, 'model_bio_thumb')]");
                     if (actorPhotoNode != null)
                     {
@@ -193,7 +189,7 @@ namespace PhoenixAdult.Sites
                         {
                             if (!actorPhoto.StartsWith("http", StringComparison.OrdinalIgnoreCase))
                             {
-                                actorPhoto = Helper.GetSearchBaseURL(siteNum) + actorPhoto;
+                                actorPhoto = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + actorPhoto;
                             }
 
                             actor.ImageUrl = actorPhoto;
@@ -219,10 +215,10 @@ namespace PhoenixAdult.Sites
             var sceneURL = Helper.Decode(sceneID[0]);
             if (!sceneURL.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
-                sceneURL = Helper.GetSearchBaseURL(siteNum) + sceneURL;
+                sceneURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneURL;
             }
 
-            var sceneData = await HTML.ElementFromURL(sceneURL, cancellationToken).ConfigureAwait(false);
+            var sceneData = await Fetcher.Html(sceneURL, cancellationToken).ConfigureAwait(false);
 
             // Cover: og:image.
             var ogImage = sceneData.SelectSingleText("//meta[@property='og:image']/@content");

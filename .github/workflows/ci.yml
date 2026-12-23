@@ -58,6 +58,9 @@ jobs:
       - name: Build (Emby)
         run: dotnet build Jellyfin.Plugin.PhoenixAdult/PhoenixAdult.csproj -c Release.Emby --nologo
 
+      - name: Format check
+        run: dotnet format Jellyfin.Plugin.PhoenixAdult/PhoenixAdult.csproj --verify-no-changes --no-restore
+
       - name: Run offline tests
         run: |
           dotnet test Jellyfin.Plugin.PhoenixAdult.Tests/Jellyfin.Plugin.PhoenixAdult.Tests.csproj -c Release --nologo \

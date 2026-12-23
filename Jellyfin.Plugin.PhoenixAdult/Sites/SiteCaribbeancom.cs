@@ -5,9 +5,6 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using HtmlAgilityPack;
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Providers;
@@ -19,7 +16,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class SiteCaribbeancom : IProviderBase
+    internal class SiteCaribbeancom : IProviderBase
     {
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
@@ -30,8 +27,8 @@ namespace PhoenixAdult.Sites
             }
 
             string sceneId = searchTitle.Replace(" ", "-");
-            string sceneUrl = Helper.GetSearchSearchURL(siteNum) + sceneId + "/index.html";
-            var html = await HTML.ElementFromURL(sceneUrl, cancellationToken);
+            string sceneUrl = Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum)) + sceneId + "/index.html";
+            var html = await Fetcher.Html(sceneUrl, cancellationToken);
 
             if (html != null)
             {
@@ -43,7 +40,7 @@ namespace PhoenixAdult.Sites
                     result.Add(new RemoteSearchResult
                     {
                         ProviderIds = { { Plugin.Instance.Name, curId } },
-                        Name = $"{titleNoFormatting} [{Helper.GetSearchSiteName(siteNum)}]",
+                        Name = $"{titleNoFormatting} [{Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum))}]",
                         SearchProviderName = Plugin.Instance.Name,
                     });
                 }
@@ -54,14 +51,10 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             string sceneUrl = Helper.Decode(sceneID[0]);
-            var detailsPageElements = await HTML.ElementFromURL(sceneUrl, cancellationToken);
+            var detailsPageElements = await Fetcher.Html(sceneUrl, cancellationToken);
             if (detailsPageElements == null)
             {
                 return result;
@@ -71,10 +64,10 @@ namespace PhoenixAdult.Sites
             movie.ExternalId = sceneUrl;
             movie.Name = detailsPageElements.SelectSingleNode("//title").InnerText;
             movie.AddStudio("caribbeancom");
-            movie.AddStudio(Helper.GetSearchSiteName(siteNum));
+            movie.AddStudio(Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum)));
 
             var dateNode = detailsPageElements.SelectSingleNode("//span[@itemprop='uploadDate']");
-            if (dateNode != null && DateTime.TryParseExact(dateNode.InnerText, "yyyy/MM/dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsedDate))
+            if (dateNode != null && DateParser.TryParseExact(dateNode.InnerText, "yyyy/MM/dd") is DateTime parsedDate)
             {
                 movie.PremiereDate = parsedDate;
                 movie.ProductionYear = parsedDate.Year;
@@ -85,7 +78,7 @@ namespace PhoenixAdult.Sites
             {
                 foreach (var actorName in actorSection.InnerText.Split(','))
                 {
-                    ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actorName.Trim(), Type = PersonKind.Actor });
+                    ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actorName.Trim(), Type = PlatformAdapter.Actor });
                 }
             }
 
@@ -109,7 +102,7 @@ namespace PhoenixAdult.Sites
             string backgroundUrl = sceneUrl.Replace("/eng", string.Empty).Replace("index.html", "images/poster_en.jpg");
             images.Add(new RemoteImageInfo { Url = backgroundUrl, Type = ImageType.Primary });
 
-            var detailsPageElements = await HTML.ElementFromURL(sceneUrl, cancellationToken);
+            var detailsPageElements = await Fetcher.Html(sceneUrl, cancellationToken);
             if (detailsPageElements == null)
             {
                 return images;
@@ -128,7 +121,7 @@ namespace PhoenixAdult.Sites
 
                     if (!posterUrl.StartsWith("http"))
                     {
-                        posterUrl = Helper.GetSearchSearchURL(siteNum) + posterUrl;
+                        posterUrl = Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum)) + posterUrl;
                     }
 
                     images.Add(new RemoteImageInfo { Url = posterUrl, Type = ImageType.Backdrop });

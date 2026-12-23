@@ -7,9 +7,6 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using HtmlAgilityPack;
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Providers;
@@ -21,7 +18,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class SiteData18Empire : IProviderBase
+    internal class SiteData18Empire : IProviderBase
     {
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
@@ -34,11 +31,11 @@ namespace PhoenixAdult.Sites
             {
                 sceneId = parts[0];
                 searchTitle = searchTitle.Replace(sceneId, string.Empty).Trim();
-                searchResults.Add($"{Helper.GetSearchBaseURL(siteNum)}/{sceneId}");
+                searchResults.Add($"{Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))}/{sceneId}");
             }
 
             string encodedTitle = searchTitle.Trim().Replace(" ", "+");
-            string searchUrl = $"{Helper.GetSearchSearchURL(siteNum)}{encodedTitle}";
+            string searchUrl = $"{Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum))}{encodedTitle}";
             var req = await HTTP.Request(searchUrl, cancellationToken, new Dictionary<string, string> { { "Referer", "http://www.data18.empirestores.co" } });
             var searchPageElements = HTML.ElementFromString(req.Content);
 
@@ -49,21 +46,21 @@ namespace PhoenixAdult.Sites
                 {
                     foreach (var searchResult in searchResultNodes)
                     {
-                        string movieUrl = $"{Helper.GetSearchBaseURL(siteNum)}{searchResult.GetAttributeValue("href", string.Empty)}";
+                        string movieUrl = $"{Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))}{searchResult.GetAttributeValue("href", string.Empty)}";
                         string urlId = searchResult.GetAttributeValue("href", string.Empty).Split('/')[1];
                         if (movieUrl.Contains("movies") && !searchResults.Contains(movieUrl))
                         {
                             string titleNoFormatting = searchResult.SelectSingleNode("./span/span/text()")?.InnerText.Trim();
                             string curId = Helper.Encode(movieUrl);
 
-                            var detailsPageElements = await HTML.ElementFromURL(movieUrl, cancellationToken);
+                            var detailsPageElements = await Fetcher.Html(movieUrl, cancellationToken);
                             if (detailsPageElements == null)
                             {
                                 continue;
                             }
 
                             var dateNode = detailsPageElements.SelectSingleNode("//div[@class='release-date' and ./span[contains(., 'Released:')]]/text()");
-                            string releaseDate = (dateNode != null && DateTime.TryParseExact(dateNode.InnerText.Trim(), "MMM dd, yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsedDate)) ? parsedDate.ToString("yyyy-MM-dd") : string.Empty;
+                            string releaseDate = (dateNode != null && DateParser.TryParseExact(dateNode.InnerText.Trim(), "MMM dd, yyyy") is DateTime parsedDate) ? parsedDate.ToString("yyyy-MM-dd") : string.Empty;
                             string studio = detailsPageElements.SelectSingleNode("//div[@class='studio']/a/text()")?.InnerText.Trim();
                             result.Add(new RemoteSearchResult { ProviderIds = { { Plugin.Instance.Name, $"{curId}|{releaseDate}" } }, Name = $"{titleNoFormatting} [{studio}] {releaseDate}" });
 
@@ -98,7 +95,7 @@ namespace PhoenixAdult.Sites
                     string titleNoFormatting = detailsPageElements.SelectSingleNode("//h1[@class='description']/text()")?.InnerText.Trim();
                     string curId = Helper.Encode(movieUrl);
                     var dateNode = detailsPageElements.SelectSingleNode("//div[@class='release-date' and ./span[contains(., 'Released:')]]/text()");
-                    string releaseDate = (dateNode != null && DateTime.TryParseExact(dateNode.InnerText.Trim(), "MMM dd, yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsedDate)) ? parsedDate.ToString("yyyy-MM-dd") : string.Empty;
+                    string releaseDate = (dateNode != null && DateParser.TryParseExact(dateNode.InnerText.Trim(), "MMM dd, yyyy") is DateTime parsedDate) ? parsedDate.ToString("yyyy-MM-dd") : string.Empty;
                     string studio = detailsPageElements.SelectSingleNode("//div[@class='studio']/a/text()")?.InnerText.Trim();
                     result.Add(new RemoteSearchResult { ProviderIds = { { Plugin.Instance.Name, $"{curId}|{releaseDate}" } }, Name = $"{titleNoFormatting} [{studio}] {releaseDate}" });
 
@@ -118,12 +115,12 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem> { Item = new Movie(), People = new List<PersonInfo>() };
+            var result = SceneResult.EmptyMetadata();
             string[] providerIds = sceneID[0].Split('|');
             string sceneURL = Helper.Decode(providerIds[0]);
             string sceneDate = providerIds.Length > 1 ? providerIds[1] : null;
 
-            var detailsPageElements = await HTML.ElementFromURL(sceneURL, cancellationToken);
+            var detailsPageElements = await Fetcher.Html(sceneURL, cancellationToken);
             if (detailsPageElements == null)
             {
                 return result;
@@ -150,7 +147,7 @@ namespace PhoenixAdult.Sites
                 ?? detailsPageElements.SelectSingleNode("//a[@data-label='Series List']/h2/text()")?.InnerText.Trim().Replace("Series:", string.Empty).Replace($"({studio})", string.Empty).Trim();
             movie.AddStudio(tagline ?? studio);
 
-            if (!string.IsNullOrEmpty(sceneDate) && DateTime.TryParse(sceneDate, out var parsedDate))
+            if (!string.IsNullOrEmpty(sceneDate) && DateParser.TryParseInvariant(sceneDate, out var parsedDate))
             {
                 movie.PremiereDate = parsedDate;
                 movie.ProductionYear = parsedDate.Year;
@@ -196,14 +193,14 @@ namespace PhoenixAdult.Sites
                 {
                     string actorName = actor.SelectSingleNode("./span/span")?.InnerText.Trim() ?? actor.InnerText.Trim();
                     string actorPhotoUrl = actor.SelectSingleNode("./img")?.GetAttributeValue("data-bgsrc", string.Empty);
-                    ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actorName, Type = PersonKind.Actor, ImageUrl = actorPhotoUrl });
+                    ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actorName, Type = PlatformAdapter.Actor, ImageUrl = actorPhotoUrl });
                 }
             }
 
             var directorNode = detailsPageElements.SelectSingleNode("//div[@class='director']/a/text()");
             if (directorNode != null && directorNode.InnerText.Split(':').Last().Trim() != "Unknown")
             {
-                ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = directorNode.InnerText.Split(':').Last().Trim(), Type = PersonKind.Director });
+                ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = directorNode.InnerText.Split(':').Last().Trim(), Type = PlatformAdapter.Director });
             }
 
             return result;
@@ -215,7 +212,7 @@ namespace PhoenixAdult.Sites
             string[] providerIds = sceneID[0].Split('|');
             string sceneURL = Helper.Decode(providerIds[0]);
 
-            var detailsPageElements = await HTML.ElementFromURL(sceneURL, cancellationToken);
+            var detailsPageElements = await Fetcher.Html(sceneURL, cancellationToken);
             if (detailsPageElements == null)
             {
                 return result;
@@ -233,7 +230,7 @@ namespace PhoenixAdult.Sites
             var galleryNode = detailsPageElements.SelectSingleNode("//div[@id='video-container-details']/div/section/div[2]/div[2]/a[@data-label='Gallery']");
             if (galleryNode != null)
             {
-                var galleryHttp = await HTTP.Request($"{Helper.GetSearchBaseURL(siteNum)}{galleryNode.GetAttributeValue("href", string.Empty)}", cancellationToken);
+                var galleryHttp = await HTTP.Request($"{Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))}{galleryNode.GetAttributeValue("href", string.Empty)}", cancellationToken);
                 if (galleryHttp.IsOK)
                 {
                     var galleryPageElement = HTML.ElementFromString(galleryHttp.Content);

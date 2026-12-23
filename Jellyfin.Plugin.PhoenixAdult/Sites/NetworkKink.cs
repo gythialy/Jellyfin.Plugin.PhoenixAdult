@@ -15,7 +15,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class NetworkKink : IProviderBase
+    internal class NetworkKink : IProviderBase
     {
         private static readonly IDictionary<string, string> ChannelsList = new Dictionary<string, string>
         {
@@ -77,7 +77,7 @@ namespace PhoenixAdult.Sites
             var splitedTitle = searchTitle.Split()[0];
             if (int.TryParse(splitedTitle, out _))
             {
-                var sceneURL = new Uri(Helper.GetSearchBaseURL(siteNum) + $"/shoot/{splitedTitle}");
+                var sceneURL = new Uri(Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + $"/shoot/{splitedTitle}");
                 var sceneID = new string[] { Helper.Encode(sceneURL.AbsolutePath) };
 
                 var searchResult = await Helper.GetSearchResultsFromUpdate(this, siteNum, sceneID, searchDate, cancellationToken).ConfigureAwait(false);
@@ -88,7 +88,7 @@ namespace PhoenixAdult.Sites
             }
             else
             {
-                var url = Helper.GetSearchSearchURL(siteNum) + Uri.EscapeDataString(searchTitle) + "&ageverified=g";
+                var url = Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum)) + Uri.EscapeDataString(searchTitle) + "&ageverified=g";
 
                 // kink.com blocks direct requests, so use FlareSolverr.
                 var data = await this.GetSearchPage(url, cancellationToken);
@@ -108,7 +108,7 @@ namespace PhoenixAdult.Sites
                     }
 
                     var href = linkNode.GetAttributeValue("href", string.Empty);
-                    var sceneURL = new Uri(Helper.GetSearchBaseURL(siteNum) + href);
+                    var sceneURL = new Uri(Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + href);
                     var titleNode = searchResult.SelectSingleNode(".//*[contains(@class, 'card-body-title')]//a");
                     string curID = Helper.Encode(sceneURL.AbsolutePath),
                         sceneName = titleNode?.GetAttributeValue("title", string.Empty) ?? string.Empty,
@@ -138,7 +138,7 @@ namespace PhoenixAdult.Sites
                         ImageUrl = scenePoster,
                     };
 
-                    if (!string.IsNullOrEmpty(sceneDate) && DateTime.TryParseExact(sceneDate, "MMM d, yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var sceneDateObj))
+                    if (!string.IsNullOrEmpty(sceneDate) && DateParser.TryParseExact(sceneDate, "MMM d, yyyy") is DateTime sceneDateObj)
                     {
                         res.PremiereDate = sceneDateObj;
                     }
@@ -152,11 +152,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             if (sceneID == null)
             {
@@ -166,10 +162,10 @@ namespace PhoenixAdult.Sites
             var sceneURL = Helper.Decode(sceneID[0]);
             if (!sceneURL.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
-                sceneURL = Helper.GetSearchBaseURL(siteNum) + sceneURL;
+                sceneURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneURL;
             }
 
-            var sceneData = await HTML.ElementFromURL(sceneURL, cancellationToken, null, this.cookies).ConfigureAwait(false);
+            var sceneData = await Fetcher.Html(sceneURL, cancellationToken, null, this.cookies).ConfigureAwait(false);
 
             result.Item.ExternalId = sceneURL;
 
@@ -186,7 +182,7 @@ namespace PhoenixAdult.Sites
             }
 
             var sceneDate = sceneData.SelectSingleText("//span[@class='shoot-date']");
-            if (DateTime.TryParseExact(sceneDate, "MMMM d, yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var sceneDateObj))
+            if (DateParser.TryParseExact(sceneDate, "MMMM d, yyyy") is DateTime sceneDateObj)
             {
                 result.Item.PremiereDate = sceneDateObj;
             }
@@ -203,14 +199,14 @@ namespace PhoenixAdult.Sites
             foreach (var actorLink in actors)
             {
                 string actorName = actorLink.InnerText.Replace(",", string.Empty, StringComparison.OrdinalIgnoreCase),
-                    actorPageURL = Helper.GetSearchBaseURL(siteNum) + actorLink.Attributes["href"].Value;
+                    actorPageURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + actorLink.Attributes["href"].Value;
 
                 var res = new PersonInfo
                 {
                     Name = actorName,
                 };
 
-                var actorHTML = await HTML.ElementFromURL(actorPageURL, cancellationToken, null, this.cookies).ConfigureAwait(false);
+                var actorHTML = await Fetcher.Html(actorPageURL, cancellationToken, null, this.cookies).ConfigureAwait(false);
                 var actorPhoto = actorHTML.SelectSingleText("//div[contains(@class, 'biography-container')]//img/@src");
 
                 if (!string.IsNullOrEmpty(actorPhoto))
@@ -236,10 +232,10 @@ namespace PhoenixAdult.Sites
             var sceneURL = Helper.Decode(sceneID[0]);
             if (!sceneURL.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
-                sceneURL = Helper.GetSearchBaseURL(siteNum) + sceneURL;
+                sceneURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneURL;
             }
 
-            var sceneData = await HTML.ElementFromURL(sceneURL, cancellationToken, null, this.cookies).ConfigureAwait(false);
+            var sceneData = await Fetcher.Html(sceneURL, cancellationToken, null, this.cookies).ConfigureAwait(false);
 
             var sceneImages = sceneData.SelectNodesSafe("//video");
             foreach (var sceneImage in sceneImages)
@@ -297,7 +293,7 @@ namespace PhoenixAdult.Sites
                 return PhoenixAdult.Helpers.Utils.HTML.ElementFromString(html);
             }
 
-            return await PhoenixAdult.Helpers.Utils.HTML.ElementFromURL(url, cancellationToken, null, this.cookies).ConfigureAwait(false);
+            return await PhoenixAdult.Helpers.Utils.Fetcher.Html(url, cancellationToken, null, this.cookies).ConfigureAwait(false);
         }
     }
 }

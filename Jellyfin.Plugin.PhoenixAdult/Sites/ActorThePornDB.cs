@@ -14,7 +14,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class ActorThePornDB : IProviderBase
+    internal class ActorThePornDB : IProviderBase
     {
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
@@ -24,7 +24,7 @@ namespace PhoenixAdult.Sites
                 return result;
             }
 
-            var url = $"{Helper.GetSearchSearchURL(siteNum)}/performers?q={Uri.EscapeDataString(searchTitle)}";
+            var url = $"{Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum))}/performers?q={Uri.EscapeDataString(searchTitle)}";
 
             var headers = new Dictionary<string, string>();
             if (!string.IsNullOrEmpty(Plugin.Instance.Configuration.MetadataAPIToken))
@@ -68,14 +68,10 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Person(),
-                HasMetadata = true,
-            };
+            var result = SceneResult.PopulatedPerson();
 
             var id = sceneID[0];
-            var url = $"{Helper.GetSearchSearchURL(siteNum)}/performers/{id}";
+            var url = $"{Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum))}/performers/{id}";
 
             var headers = new Dictionary<string, string>();
             if (!string.IsNullOrEmpty(Plugin.Instance.Configuration.MetadataAPIToken))
@@ -105,7 +101,7 @@ namespace PhoenixAdult.Sites
             var extras = details["extras"];
             if (extras != null && extras.Type != JTokenType.Null)
             {
-                if (DateTime.TryParseExact((string)extras["birthday"], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var bornDate))
+                if (DateParser.TryParseExact((string)extras["birthday"], "yyyy-MM-dd") is DateTime bornDate)
                 {
                     result.Item.PremiereDate = bornDate;
                 }
@@ -120,7 +116,7 @@ namespace PhoenixAdult.Sites
             // Fallback to root if not in extras (though API sample suggests extras)
             else
             {
-                if (DateTime.TryParseExact((string)details["born_on"], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var bornDate))
+                if (DateParser.TryParseExact((string)details["born_on"], "yyyy-MM-dd") is DateTime bornDate)
                 {
                     result.Item.PremiereDate = bornDate;
                 }
@@ -155,7 +151,7 @@ namespace PhoenixAdult.Sites
             }
 
             var id = sceneID[0];
-            var url = $"{Helper.GetSearchSearchURL(siteNum)}/performers/{id}";
+            var url = $"{Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum))}/performers/{id}";
 
             var headers = new Dictionary<string, string>();
             if (!string.IsNullOrEmpty(Plugin.Instance.Configuration.MetadataAPIToken))

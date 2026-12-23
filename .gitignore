@@ -9,3 +9,6 @@ obj/
 *.zip
 smoke-report.txt
 .hermes/
+
+.DS_Store
+.tmp/

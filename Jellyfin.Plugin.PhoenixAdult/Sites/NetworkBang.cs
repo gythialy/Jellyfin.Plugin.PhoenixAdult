@@ -15,7 +15,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class NetworkBang : IProviderBase
+    internal class NetworkBang : IProviderBase
     {
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
@@ -26,7 +26,7 @@ namespace PhoenixAdult.Sites
             }
 
             var url = $"https://www.bang.com/videos?term={Uri.EscapeDataString(searchTitle)}";
-            var data = await HTML.ElementFromURL(url, cancellationToken).ConfigureAwait(false);
+            var data = await Fetcher.Html(url, cancellationToken).ConfigureAwait(false);
 
             var searchResults = data.SelectNodesSafe("//a[starts-with(@href, '/video/')]");
             foreach (var searchResult in searchResults)
@@ -66,11 +66,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             if (sceneID == null)
             {
@@ -88,7 +84,7 @@ namespace PhoenixAdult.Sites
                 scenePath = "https://www.bang.com" + scenePath;
             }
 
-            var sceneData = await HTML.ElementFromURL(scenePath, cancellationToken).ConfigureAwait(false);
+            var sceneData = await Fetcher.Html(scenePath, cancellationToken).ConfigureAwait(false);
 
             result.Item.ExternalId = scenePath;
             result.HasMetadata = true;
@@ -108,7 +104,7 @@ namespace PhoenixAdult.Sites
             // Date: the scene page carries YYYY-MM-DD.
             var dateText = sceneData.SelectSingleText("//script[contains(text(), 'uploadDate')]");
             var dateMatch = System.Text.RegularExpressions.Regex.Match(dateText, @"\d{4}-\d{2}-\d{2}");
-            if (dateMatch.Success && DateTime.TryParseExact(dateMatch.Value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var sceneDateObj))
+            if (dateMatch.Success && DateParser.TryParseExact(dateMatch.Value, "yyyy-MM-dd") is DateTime sceneDateObj)
             {
                 result.Item.PremiereDate = sceneDateObj;
             }
@@ -142,7 +138,7 @@ namespace PhoenixAdult.Sites
 
                 if (!string.IsNullOrEmpty(href))
                 {
-                    var actorPage = await HTML.ElementFromURL("https://www.bang.com" + href, cancellationToken).ConfigureAwait(false);
+                    var actorPage = await Fetcher.Html("https://www.bang.com" + href, cancellationToken).ConfigureAwait(false);
                     var photoNode = actorPage.SelectSingleNode("//meta[@property='og:image']");
                     var photo = photoNode?.GetAttributeValue("content", string.Empty);
                     if (!string.IsNullOrEmpty(photo))
@@ -177,7 +173,7 @@ namespace PhoenixAdult.Sites
                 scenePath = "https://www.bang.com" + scenePath;
             }
 
-            var sceneData = await HTML.ElementFromURL(scenePath, cancellationToken).ConfigureAwait(false);
+            var sceneData = await Fetcher.Html(scenePath, cancellationToken).ConfigureAwait(false);
 
             // Cover: og:image.
             var ogImage = sceneData.SelectSingleText("//meta[@property='og:image']/@content");

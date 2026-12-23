@@ -25,14 +25,14 @@ namespace PhoenixAdult.Helpers.Utils
         private const int MaxTimeoutSeconds = 120;
         private const int WarmupTimeoutSeconds = 60;
 
-        private static readonly HttpClient Http = new HttpClient()
-        {
-            Timeout = TimeSpan.FromSeconds(MaxTimeoutSeconds + 30),
-        };
+        private static readonly HttpClient Http = HTTP.CreateClient(TimeSpan.FromSeconds(MaxTimeoutSeconds + 30));
 
         // FlareSolverr sessions are browser instances: concurrent requests on the same session are not
         // safe, so all calls are serialized.
         private static readonly SemaphoreSlim Lock = new SemaphoreSlim(1, 1);
+
+        // One session per process; creating it on every request was a POST per call.
+        private static bool sessionCreated;
 
         // Hosts whose session has already been warmed up (a plain GET so the browser context is
         // established on the target origin and Cloudflare is passed).
@@ -277,13 +277,29 @@ namespace PhoenixAdult.Helpers.Utils
 
         private static async Task EnsureSession(string flareSolverrUrl, CancellationToken cancellationToken)
         {
+            if (sessionCreated)
+            {
+                return;
+            }
+
             var create = new JObject
             {
                 ["cmd"] = "sessions.create",
                 ["session"] = SessionId,
             };
 
-            await SendCommand(flareSolverrUrl, create, cancellationToken).ConfigureAwait(false);
+            // A session that already exists is an error response, not a failure: reuse it.
+            try
+            {
+                await SendCommand(flareSolverrUrl, create, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception e) when (!(e is OperationCanceledException)
+                && e.Message.Contains("already", StringComparison.OrdinalIgnoreCase))
+            {
+                Logger.Debug($"FlareSolverr session '{SessionId}' already exists");
+            }
+
+            sessionCreated = true;
         }
 
         private static async Task DestroySession(string flareSolverrUrl, CancellationToken cancellationToken)
@@ -297,6 +313,7 @@ namespace PhoenixAdult.Helpers.Utils
                 };
 
                 await SendCommand(flareSolverrUrl, destroy, cancellationToken).ConfigureAwait(false);
+                sessionCreated = false;
             }
             catch (OperationCanceledException)
             {
@@ -352,6 +369,12 @@ namespace PhoenixAdult.Helpers.Utils
             };
             using var response = await Http.SendAsync(request, cancellationToken).ConfigureAwait(false);
             var text = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode || string.IsNullOrWhiteSpace(text))
+            {
+                // An unreachable or non-JSON FlareSolverr must surface as a normal error, not a parse crash.
+                throw new Exception($"FlareSolverr returned {(int)response.StatusCode}: {LogRedaction.SanitizeText(text ?? string.Empty)}");
+            }
+
             var json = JObject.Parse(text);
             if ((string)json["status"] != "ok")
             {

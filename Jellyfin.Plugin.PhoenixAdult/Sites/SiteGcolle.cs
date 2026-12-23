@@ -19,9 +19,9 @@ namespace PhoenixAdult.Sites
     /// The id lookup and search parsing stay for when the server pages return;
     /// for now an empty result is returned instead of throwing.
     /// </summary>
-    public class SiteGcolle : IProviderBase
+    internal class SiteGcolle : IProviderBase
     {
-        private static readonly Regex IdRegex = new Regex(@"(?:gcolle[-_ ]?)?(?<id>[0-9]{4,9})", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        private static readonly Regex IdRegex = new Regex(@"(?:gcolle[-_ ]?)?(?<id>[0-9]{4,9})", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
@@ -31,7 +31,7 @@ namespace PhoenixAdult.Sites
                 return result;
             }
 
-            var url = $"{Helper.GetSearchBaseURL(siteNum)}/search?keyword={Uri.EscapeDataString(searchTitle)}";
+            var url = $"{Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))}/search?keyword={Uri.EscapeDataString(searchTitle)}";
             var searchData = await Fetcher.Html(url, cancellationToken).ConfigureAwait(false);
 
             foreach (var node in searchData.SelectNodesSafe("//a[contains(@href, 'products_id/')]"))
@@ -61,11 +61,7 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             if (sceneID == null || sceneID.Length == 0)
             {
@@ -79,7 +75,7 @@ namespace PhoenixAdult.Sites
             }
 
             id = IdRegex.Match(id).Groups["id"].Value;
-            var sceneURL = $"{Helper.GetSearchBaseURL(siteNum)}/product_info.php/products_id/{id}";
+            var sceneURL = $"{Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))}/product_info.php/products_id/{id}";
             var sceneData = await Fetcher.Html(sceneURL, cancellationToken).ConfigureAwait(false);
 
             var title = sceneData.SelectSingleText("//title").Trim();
@@ -90,7 +86,7 @@ namespace PhoenixAdult.Sites
 
             result.Item.Name = title;
             result.Item.ExternalId = sceneURL;
-            result.Item.AddStudio(Helper.GetSearchSiteName(siteNum));
+            result.Item.AddStudio(Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum)));
 
             var cover = sceneData.SelectSingleText("//meta[@property='og:image']/@content");
             if (!string.IsNullOrEmpty(cover))
@@ -116,7 +112,7 @@ namespace PhoenixAdult.Sites
                 return result;
             }
 
-            var sceneURL = $"{Helper.GetSearchBaseURL(siteNum)}/product_info.php/products_id/{match.Groups["id"].Value}";
+            var sceneURL = $"{Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum))}/product_info.php/products_id/{match.Groups["id"].Value}";
             var sceneData = await Fetcher.Html(sceneURL, cancellationToken).ConfigureAwait(false);
             var cover = sceneData.SelectSingleText("//meta[@property='og:image']/@content");
             if (!string.IsNullOrEmpty(cover))

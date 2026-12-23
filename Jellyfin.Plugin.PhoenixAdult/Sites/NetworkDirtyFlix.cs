@@ -6,9 +6,6 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using HtmlAgilityPack;
-#if !__EMBY__
-using Jellyfin.Data.Enums;
-#endif
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Providers;
@@ -20,7 +17,7 @@ using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
-    public class NetworkDirtyFlix : IProviderBase
+    internal class NetworkDirtyFlix : IProviderBase
     {
         private static readonly Dictionary<string, List<string>> GenresDB = new Dictionary<string, List<string>>
         {
@@ -283,7 +280,7 @@ namespace PhoenixAdult.Sites
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
             var result = new List<RemoteSearchResult>();
-            var (siteKey, sitePages) = SiteDB[Helper.GetSearchSiteName(siteNum)];
+            var (siteKey, sitePages) = SiteDB[Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum))];
 
             var tourHttpResult1 = await HTTP.Request($"http://dirtyflix.com/index.php/main/show_one_tour/{siteKey}", HttpMethod.Get, cancellationToken);
             HtmlNode tourPageElements1 = null;
@@ -303,7 +300,7 @@ namespace PhoenixAdult.Sites
 
             for (int i = 2; i < sitePages; i++)
             {
-                var searchUrl = $"{Helper.GetSearchSearchURL(siteNum)}{i}";
+                var searchUrl = $"{Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum))}{i}";
                 var httpResult = await HTTP.Request(searchUrl, HttpMethod.Get, cancellationToken);
                 if (httpResult.IsOK)
                 {
@@ -313,7 +310,7 @@ namespace PhoenixAdult.Sites
                     {
                         foreach (var searchResult in searchNodes)
                         {
-                            var xPathKvp = XPathDB.FirstOrDefault(kvp => kvp.Key.Contains(Helper.GetSearchSiteName(siteNum)));
+                            var xPathKvp = XPathDB.FirstOrDefault(kvp => kvp.Key.Contains(Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum))));
                             if (xPathKvp.Key == null || xPathKvp.Value == null)
                             {
                                 continue;
@@ -333,7 +330,7 @@ namespace PhoenixAdult.Sites
                                 if (tourPageElements != null)
                                 {
                                     var dateNode = tourPageElements.SelectSingleNode(".//span[@class='added']");
-                                    if (dateNode != null && DateTime.TryParse(dateNode.InnerText.Trim(), out var parsedTourDate))
+                                    if (dateNode != null && DateParser.TryParseInvariant(dateNode.InnerText.Trim(), out var parsedTourDate))
                                     {
                                         releaseDate = parsedTourDate.ToString("yyyy-MM-dd");
                                     }
@@ -344,7 +341,7 @@ namespace PhoenixAdult.Sites
                                     if (tourPageElements != null)
                                     {
                                         var dateNode = tourPageElements.SelectSingleNode(".//span[@class='added']");
-                                        if (dateNode != null && DateTime.TryParse(dateNode.InnerText.Trim(), out var parsedTourDate))
+                                        if (dateNode != null && DateParser.TryParseInvariant(dateNode.InnerText.Trim(), out var parsedTourDate))
                                         {
                                             releaseDate = parsedTourDate.ToString("yyyy-MM-dd");
                                         }
@@ -354,7 +351,7 @@ namespace PhoenixAdult.Sites
                                 result.Add(new RemoteSearchResult
                                 {
                                     ProviderIds = { { Plugin.Instance.Name, $"{curId}|{releaseDate}|{Helper.Encode(searchUrl)}" } },
-                                    Name = $"{titleNoFormatting} [{Helper.GetSearchSiteName(siteNum)}] {releaseDate}",
+                                    Name = $"{titleNoFormatting} [{Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum))}] {releaseDate}",
                                     SearchProviderName = Plugin.Instance.Name,
                                 });
                             }
@@ -368,17 +365,13 @@ namespace PhoenixAdult.Sites
 
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
-            var result = new MetadataResult<BaseItem>()
-            {
-                Item = new Movie(),
-                People = new List<PersonInfo>(),
-            };
+            var result = SceneResult.EmptyMetadata();
 
             string[] providerIds = sceneID[0].Split('|');
             string sceneId = Helper.Decode(providerIds[0]);
             string sceneDate = providerIds.Length > 1 ? providerIds[1] : null;
             string searchPageUrl = providerIds.Length > 2 ? Helper.Decode(providerIds[2]) : null;
-            var (siteKey, sitePages) = SiteDB[Helper.GetSearchSiteName(siteNum)];
+            var (siteKey, sitePages) = SiteDB[Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum))];
 
             var httpResult = await HTTP.Request(searchPageUrl, HttpMethod.Get, cancellationToken);
             HtmlNode detailsPageElements = null;
@@ -398,7 +391,7 @@ namespace PhoenixAdult.Sites
 
                 for (int i = startPage; i < sitePages; i++)
                 {
-                    var searchUrl = $"{Helper.GetSearchSearchURL(siteNum)}{i}";
+                    var searchUrl = $"{Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum))}{i}";
                     httpResult = await HTTP.Request(searchUrl, HttpMethod.Get, cancellationToken);
                     if (httpResult.IsOK)
                     {
@@ -430,17 +423,17 @@ namespace PhoenixAdult.Sites
                 return result;
             }
 
-            var xPath = XPathDB.FirstOrDefault(kvp => kvp.Key.Contains(Helper.GetSearchSiteName(siteNum))).Value;
+            var xPath = XPathDB.FirstOrDefault(kvp => kvp.Key.Contains(Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum)))).Value;
 
             var movie = (Movie)result.Item;
             movie.Name = Helper.ParseTitle(detailsPageElements.SelectSingleNode(xPath[0])?.InnerText.Trim(), siteNum);
             movie.Overview = detailsPageElements.SelectSingleNode(xPath[1])?.InnerText.Trim();
             movie.AddStudio("Dirty Flix");
 
-            string tagline = Helper.GetSearchSiteName(siteNum);
+            string tagline = Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum));
             movie.AddStudio(tagline);
 
-            if (!string.IsNullOrEmpty(sceneDate) && DateTime.TryParse(sceneDate, out var parsedDate))
+            if (!string.IsNullOrEmpty(sceneDate) && DateParser.TryParseInvariant(sceneDate, out var parsedDate))
             {
                 movie.PremiereDate = parsedDate;
                 movie.ProductionYear = parsedDate.Year;
@@ -457,7 +450,7 @@ namespace PhoenixAdult.Sites
             var actors = SceneActorsDB.Where(kvp => kvp.Value.Contains(sceneId)).Select(kvp => kvp.Key);
             foreach (var actor in actors)
             {
-                ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actor, Type = PersonKind.Actor });
+                ((List<PersonInfo>)result.People).Add(new PersonInfo { Name = actor, Type = PlatformAdapter.Actor });
             }
 
             return result;
