@@ -17,14 +17,6 @@
         "version": "2026.1223.1500.0"
       },
       {
-        "checksum": "13f89996c609fe8ee2bed3b2de8c6948",
-        "changelog": "refactor: type the provider contract and replay providers offline (#226)",
-        "targetAbi": "12.0.0.0",
-        "sourceUrl": "https://github.com/gythialy/Jellyfin.Plugin.PhoenixAdult/releases/download/v2026.1223.757.0/Jellyfin.plugin.PhoenixAdult@v2026.1223.757.0.zip",
-        "timestamp": "2026-12-23T07:59:04Z",
-        "version": "2026.1223.757.0"
-      },
-      {
         "checksum": "8d10807d3806066d880af95132823c2e",
         "changelog": "fix(search): clean dialog names and use the Dorcel cover backdrop (#225)",
         "targetAbi": "12.0.0.0",
