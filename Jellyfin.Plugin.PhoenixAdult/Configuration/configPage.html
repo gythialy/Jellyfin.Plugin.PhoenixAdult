@@ -123,6 +123,13 @@
                             <span data-i18n="disableSslCheck">Disable SSL Certificate Check</span>
                         </label>
                     </div>
+                    <div class="checkboxContainer">
+                        <label class="phoenix-check">
+                            <input id="AllowFakeIpDns" name="AllowFakeIpDns" type="checkbox" />
+                            <span data-i18n="allowFakeIpDns">Allow fake-IP addresses (198.18.0.0/15)</span>
+                        </label>
+                        <div class="fieldDescription" data-i18n="allowFakeIpDnsHelp">Turn this on when the host's DNS answers with fake-IP addresses (Clash / mihomo policy routing). Without it the image proxy treats those answers as non-public and rejects every proxied image with 400.</div>
+                    </div>
                     <div class="inputContainer">
                         <label class="inputLabel inputLabelUnfocused" for="FlareSolverrURL" data-i18n="flareSolverrUrl">FlareSolverr URL</label>
                         <input class="emby-input" id="FlareSolverrURL" name="FlareSolverrURL" type="text"
@@ -310,6 +317,8 @@
                     pageDescription: '本元数据插件从原始站点抓取信息，用来补全 Jellyfin/Emby 中的影片资料。',
                     disableCaching: '禁用缓存',
                     disableSslCheck: '禁用 SSL 证书校验',
+                    allowFakeIpDns: '允许 fake-IP 地址（198.18.0.0/15）',
+                    allowFakeIpDnsHelp: '当宿主机 DNS 返回 fake-IP 地址（Clash / mihomo 策略路由）时开启。不开时图片代理会把这些解析结果判为非公网，所有经代理的图片都会返回 400。',
                     flareSolverrUrl: 'FlareSolverr 地址',
                     flareSolverrUrlPlaceholder: 'http://localhost:8191/',
                     flareSolverrHelp: '被 Cloudflare 拦截的站点（JAVLibrary、Babepedia 等）通过 FlareSolverr 抓取。留空表示不启用该兜底。',
@@ -505,6 +514,7 @@
                     $('#ActorPhotoCoverFallback').prop('checked', config.ActorPhotoCoverFallback !== false);
                     $('#DisableCaching').prop('checked', config.DisableCaching);
                     $('#DisableSSLCheck').prop('checked', config.DisableSSLCheck);
+                    $('#AllowFakeIpDns').prop('checked', config.AllowFakeIpDns);
                     $('#ProxyEnable').prop('checked', config.ProxyEnable);
                     $('#ProxyHost').val(config.ProxyHost).change();
                     $('#ProxyPort').val(config.ProxyPort).change();
@@ -542,6 +552,7 @@
                     config.ActorPhotoCoverFallback = $('#ActorPhotoCoverFallback').prop('checked');
                     config.DisableCaching = $('#DisableCaching').prop('checked');
                     config.DisableSSLCheck = $('#DisableSSLCheck').prop('checked');
+                    config.AllowFakeIpDns = $('#AllowFakeIpDns').prop('checked');
                     config.ProxyEnable = $('#ProxyEnable').prop('checked');
                     config.ProxyHost = $('#ProxyHost').val();
                     config.ProxyPort = $('#ProxyPort').val();

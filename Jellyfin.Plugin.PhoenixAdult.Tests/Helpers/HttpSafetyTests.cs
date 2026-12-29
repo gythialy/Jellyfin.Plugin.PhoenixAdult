@@ -55,6 +55,24 @@ public class HttpSafetyTests
     }
 
     [Fact]
+    public void IsPublicAddress_AllowsFakeIpRangeOnlyWhenConfigured()
+    {
+        var fakeIp = IPAddress.Parse("198.18.0.18");
+
+        using (new ConfigurationScope(Array.Empty<string>()))
+        {
+            Assert.False(HttpSafety.IsPublicAddress(fakeIp));
+        }
+
+        using (new ConfigurationScope(Array.Empty<string>(), c => c.AllowFakeIpDns = true))
+        {
+            Assert.True(HttpSafety.IsPublicAddress(fakeIp));
+            Assert.True(HttpSafety.IsPublicAddress(IPAddress.Parse("198.19.1.1")));
+            Assert.False(HttpSafety.IsPublicAddress(IPAddress.Parse("10.0.0.1")));
+        }
+    }
+
+    [Fact]
     public async Task ImageProxy_RejectsRedirectToPrivateAddress()
     {
         using var config = new ConfigurationScope(new[] { "93.184.216.34=https://referer.test/" });
@@ -427,6 +445,7 @@ public class HttpSafetyTests
         private readonly bool previousProxyEnable;
         private readonly string previousProxyHost;
         private readonly int previousProxyPort;
+        private readonly bool previousAllowFakeIpDns;
 
         public ConfigurationScope(IEnumerable<string> rules, Action<PluginConfiguration>? configure = null)
         {
@@ -438,6 +457,7 @@ public class HttpSafetyTests
             previousProxyEnable = configuration.ProxyEnable;
             previousProxyHost = configuration.ProxyHost;
             previousProxyPort = configuration.ProxyPort;
+            previousAllowFakeIpDns = configuration.AllowFakeIpDns;
             configuration.ImageReferers = rules.ToList();
             configuration.DisableAnalytics = true;
             configure?.Invoke(configuration);
@@ -452,6 +472,7 @@ public class HttpSafetyTests
             configuration.ProxyEnable = previousProxyEnable;
             configuration.ProxyHost = previousProxyHost;
             configuration.ProxyPort = previousProxyPort;
+            configuration.AllowFakeIpDns = previousAllowFakeIpDns;
         }
     }
 

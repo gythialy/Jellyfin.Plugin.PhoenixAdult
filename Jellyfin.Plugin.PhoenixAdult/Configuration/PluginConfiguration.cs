@@ -35,6 +35,7 @@ namespace PhoenixAdult.Configuration
 
             this.DisableCaching = false;
             this.DisableSSLCheck = false;
+            this.AllowFakeIpDns = false;
 
             this.ProxyEnable = false;
             this.ProxyHost = string.Empty;
@@ -88,6 +89,13 @@ namespace PhoenixAdult.Configuration
         public bool DisableCaching { get; set; }
 
         public bool DisableSSLCheck { get; set; }
+
+        /// <summary>
+        /// Gets or sets a value indicating whether the fake-IP DNS range (198.18.0.0/15) counts as public
+        /// for the image proxy. A LAN DNS that answers with fake-IP addresses (Clash/mihomo policy routing)
+        /// would otherwise fail the public-address check and every proxied image returns 400.
+        /// </summary>
+        public bool AllowFakeIpDns { get; set; }
 
         public bool ProxyEnable { get; set; }
 
