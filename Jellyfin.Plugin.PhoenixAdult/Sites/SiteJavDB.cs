@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -33,16 +34,19 @@ namespace PhoenixAdult.Sites
 
         private const string LocaleQuery = "locale=zh";
 
-        /// <summary>JavDB meters quota per IP: requests wait for this interval apart.</summary>
-        private const int MinRequestIntervalMs = 1000;
-
         /// <summary>Max images per GetImages call.</summary>
         private const int MaxImages = 30;
 
-        /// <summary>Retries after an HTTP 429, waiting this long before each one.</summary>
-        private static readonly int[] TooManyRequestsBackoffMs = { 2000, 5000 };
+        /// <summary>Retries after an HTTP 429; the wait is the shared cooldown.</summary>
+        private const int TooManyRequestsRetries = 1;
+
+        /// <summary>Fetched pages are reused this long: Update and GetImages ask for the same detail page.</summary>
+        private static readonly TimeSpan PageCacheLifetime = TimeSpan.FromMinutes(5);
 
         private static readonly SemaphoreSlim RequestSlot = new SemaphoreSlim(1, 1);
+
+        private static readonly ConcurrentDictionary<string, (HtmlNode Html, DateTime ExpiresUtc)> PageCache =
+            new ConcurrentDictionary<string, (HtmlNode Html, DateTime ExpiresUtc)>(StringComparer.Ordinal);
 
         /// <summary>Runtime from the runtime row, e.g. "60 min" or "41:50".</summary>
         private static readonly Regex RuntimeRegex = new Regex(
@@ -65,6 +69,14 @@ namespace PhoenixAdult.Sites
             RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
         private static DateTime lastRequestUtc = DateTime.MinValue;
+
+        private static long cooldownUntilTicks;
+
+        /// <summary>Gets or sets the gap between two JavDB requests; the site meters quota per IP.</summary>
+        internal static int MinRequestIntervalMs { get; set; } = 5000;
+
+        /// <summary>Gets or sets how long every JavDB request waits after an HTTP 429.</summary>
+        internal static int TooManyRequestsCooldownSeconds { get; set; } = 60;
 
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
@@ -179,7 +191,7 @@ namespace PhoenixAdult.Sites
                 {
                     // Actor pages and uncensored titles require a session: log it and return, do not throw, and never parse the login page as a title page.
                     Logger.Info($"[JavDB] Login wall hit for '{sceneURL}'.");
-                    LogLoginWallHint();
+                    LogLoginWallHint(sceneData);
                     return result;
                 }
 
@@ -378,7 +390,7 @@ namespace PhoenixAdult.Sites
                 if (IsLoginWall(sceneData))
                 {
                     Logger.Info($"[JavDB] Login wall hit for images of '{sceneURL}'.");
-                    LogLoginWallHint();
+                    LogLoginWallHint(sceneData);
                     return result;
                 }
 
@@ -417,6 +429,83 @@ namespace PhoenixAdult.Sites
             }
 
             return result;
+        }
+
+        /// <summary>
+        /// Split the pasted cookie header into a dictionary; null when empty.
+        /// The age gate and the session both live in that header.
+        /// </summary>
+        /// <returns>The cookie header as name/value pairs, or null when no cookie is configured.</returns>
+        internal static IDictionary<string, string> GetCookies()
+        {
+            var cookies = new Dictionary<string, string>();
+            string raw;
+            try
+            {
+                raw = Plugin.Instance?.Configuration?.JavDBCookie;
+            }
+            catch (ObjectDisposedException)
+            {
+                // Plugin configuration is gone during shutdown.
+                return null;
+            }
+
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                return null;
+            }
+
+            foreach (var part in raw.Split(';'))
+            {
+                var pair = part.Trim();
+                if (pair.Length == 0)
+                {
+                    continue;
+                }
+
+                var index = pair.IndexOf('=');
+                if (index <= 0)
+                {
+                    continue;
+                }
+
+                var name = pair.Substring(0, index).Trim();
+                var value = pair.Substring(index + 1).Trim();
+                if (name.Length > 0)
+                {
+                    cookies[name] = value;
+                }
+            }
+
+            return cookies.Count > 0 ? cookies : null;
+        }
+
+        /// <summary>The suspension notice shows on the login page: the cookie is fine, the account is blocked.</summary>
+        /// <param name="page">The page returned in place of the requested one.</param>
+        /// <returns>True when the page carries the account suspension notice.</returns>
+        internal static bool IsAccountSuspended(HtmlNode page)
+        {
+            try
+            {
+                var html = page.OuterHtml;
+                return !string.IsNullOrEmpty(html)
+                    && (html.IndexOf("temporarily suspended", StringComparison.OrdinalIgnoreCase) >= 0
+                        || html.IndexOf("abnormal data scraping", StringComparison.OrdinalIgnoreCase) >= 0);
+            }
+            catch (InvalidOperationException)
+            {
+                return false;
+            }
+            catch (NullReferenceException)
+            {
+                return false;
+            }
+        }
+
+        internal static void ResetPageCache()
+        {
+            PageCache.Clear();
+            Interlocked.Exchange(ref cooldownUntilTicks, 0);
         }
 
         /// <summary>Site base URL, falling back to the built-in one.</summary>
@@ -476,59 +565,16 @@ namespace PhoenixAdult.Sites
         }
 
         /// <summary>
-        /// Split the pasted cookie header into a dictionary; null when empty.
-        /// The age gate and the session both live in that header.
-        /// </summary>
-        private static IDictionary<string, string> GetCookies()
-        {
-            var cookies = new Dictionary<string, string>();
-            string raw;
-            try
-            {
-                raw = Plugin.Instance?.Configuration?.JavDBCookie;
-            }
-            catch (ObjectDisposedException)
-            {
-                // Plugin configuration is gone during shutdown.
-                return null;
-            }
-
-            if (string.IsNullOrWhiteSpace(raw))
-            {
-                return null;
-            }
-
-            foreach (var part in raw.Split(';'))
-            {
-                var pair = part.Trim();
-                if (pair.Length == 0)
-                {
-                    continue;
-                }
-
-                var index = pair.IndexOf('=');
-                if (index <= 0)
-                {
-                    continue;
-                }
-
-                var name = pair.Substring(0, index).Trim();
-                var value = pair.Substring(index + 1).Trim();
-                if (name.Length > 0)
-                {
-                    cookies[name] = value;
-                }
-            }
-
-            return cookies.Count > 0 ? cookies : null;
-        }
-
-        /// <summary>
         /// Direct request first; FlareSolverr only on a real challenge.
         /// The title decides: the challenge-platform script also appears on normal pages.
         /// </summary>
         private static async Task<HtmlNode> FetchPage(string url, string baseUrl, CancellationToken cancellationToken)
         {
+            if (TryGetCachedPage(url, out var cached))
+            {
+                return cached;
+            }
+
             var headers = GetHeaders(baseUrl);
             var cookies = GetCookies();
 
@@ -541,15 +587,19 @@ namespace PhoenixAdult.Sites
                     var (html, status, isOk) = await HTML.ElementFromURLWithStatus(url, cancellationToken, headers, cookies).ConfigureAwait(false);
                     if (isOk && IsUsable(html) && !LooksLikeChallenge(html))
                     {
+                        StorePage(url, html);
                         return html;
                     }
 
-                    if (status == HttpStatusCode.TooManyRequests && attempt < TooManyRequestsBackoffMs.Length)
+                    if (status == HttpStatusCode.TooManyRequests)
                     {
-                        var delayMs = TooManyRequestsBackoffMs[attempt];
-                        Logger.Warning($"[JavDB] HTTP 429 for '{LogRedaction.SanitizeUrl(url)}'; retrying in {delayMs} ms");
-                        await Task.Delay(delayMs, cancellationToken).ConfigureAwait(false);
-                        continue;
+                        ExtendCooldown(url);
+                        if (attempt < TooManyRequestsRetries)
+                        {
+                            continue;
+                        }
+
+                        return null;
                     }
                 }
                 catch (Exception e) when (!cancellationToken.IsCancellationRequested)
@@ -564,7 +614,13 @@ namespace PhoenixAdult.Sites
             try
             {
                 var html = await Fetcher.Html(url, cancellationToken, headers, cookies).ConfigureAwait(false);
-                return IsUsable(html) ? html : null;
+                if (!IsUsable(html))
+                {
+                    return null;
+                }
+
+                StorePage(url, html);
+                return html;
             }
             catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
@@ -579,10 +635,13 @@ namespace PhoenixAdult.Sites
             await RequestSlot.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
-                var waitMs = MinRequestIntervalMs - (int)(DateTime.UtcNow - lastRequestUtc).TotalMilliseconds;
+                var now = DateTime.UtcNow;
+                var cooldownMs = (Interlocked.Read(ref cooldownUntilTicks) - now.Ticks) / TimeSpan.TicksPerMillisecond;
+                var intervalMs = MinRequestIntervalMs - (now - lastRequestUtc).TotalMilliseconds;
+                var waitMs = Math.Max(cooldownMs, intervalMs);
                 if (waitMs > 0)
                 {
-                    await Task.Delay(waitMs, cancellationToken).ConfigureAwait(false);
+                    await Task.Delay(TimeSpan.FromMilliseconds(waitMs), cancellationToken).ConfigureAwait(false);
                 }
 
                 lastRequestUtc = DateTime.UtcNow;
@@ -591,6 +650,40 @@ namespace PhoenixAdult.Sites
             {
                 RequestSlot.Release();
             }
+        }
+
+        /// <summary>An HTTP 429 pauses the whole site: the quota is per IP, not per URL.</summary>
+        private static void ExtendCooldown(string url)
+        {
+            var until = DateTime.UtcNow.AddSeconds(TooManyRequestsCooldownSeconds).Ticks;
+            if (until > Interlocked.Read(ref cooldownUntilTicks))
+            {
+                Interlocked.Exchange(ref cooldownUntilTicks, until);
+                Logger.Warning($"[JavDB] HTTP 429 for '{LogRedaction.SanitizeUrl(url)}'; pausing JavDB requests for {TooManyRequestsCooldownSeconds} s");
+            }
+        }
+
+        private static bool TryGetCachedPage(string url, out HtmlNode html)
+        {
+            if (PageCache.TryGetValue(url, out var entry) && entry.ExpiresUtc > DateTime.UtcNow)
+            {
+                html = entry.Html;
+                return true;
+            }
+
+            html = null;
+            return false;
+        }
+
+        private static void StorePage(string url, HtmlNode html)
+        {
+            var now = DateTime.UtcNow;
+            foreach (var stale in PageCache.Where(o => o.Value.ExpiresUtc <= now).Select(o => o.Key).ToList())
+            {
+                PageCache.TryRemove(stale, out _);
+            }
+
+            PageCache[url] = (html, now + PageCacheLifetime);
         }
 
         /// <summary>
@@ -816,12 +909,16 @@ namespace PhoenixAdult.Sites
         /// Explain the wall: signing in needs a captcha and a CSRF token,
         /// so the plugin cannot renew the session.
         /// </summary>
-        private static void LogLoginWallHint()
+        private static void LogLoginWallHint(HtmlNode page)
         {
             var cookie = Plugin.Instance?.Configuration?.JavDBCookie;
             if (string.IsNullOrWhiteSpace(cookie))
             {
                 Logger.Info("[JavDB] This page requires a JavDB account. Paste a session cookie in the plugin settings to read actor pages and uncensored titles.");
+            }
+            else if (IsAccountSuspended(page))
+            {
+                Logger.Warning("[JavDB] The JavDB account is temporarily suspended for scraping; a new cookie will not help, wait for the suspension to lift.");
             }
             else
             {
