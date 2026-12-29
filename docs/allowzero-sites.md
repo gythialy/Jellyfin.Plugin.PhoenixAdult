@@ -27,7 +27,6 @@
 | D2Pass 家族（c0930 / h0930 / h4610） | 254 | NetworkD2Pass | D2Pass 维护公告，整站 403 | 等站点恢复 |
 | Gcolle | 252 | SiteGcolle | 改版为 Vite SPA，旧 /product_info.php 全部 302 到 /adult/unavailable/content | 需先逆向 SPA 接口，或站点恢复旧页面 |
 | JAVLibrary | 38 | NetworkJAVLibrary | 本机访问被 403（Cloudflare/地区） | 换出口后应可用 |
-| R18 | 17 | NetworkR18 | 本机访问被 406/403 | 换出口后应可用 |
 
 ## 二、历史批量探测用例（pornrips 批次，lenient 策略）
 

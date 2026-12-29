@@ -52,7 +52,7 @@ public class MetatubePortSmokeTests
         // Existing JAV handlers (regression baseline).
         new object[] { "NetworkJavBus", 96, 0, "ABP-123", 1, false },
         new object[] { "NetworkJAVLibrary", 38, 0, "ABP-123", 0, true },
-        new object[] { "NetworkR18", 17, 0, "ABP-123", 0, true },
+        new object[] { "NetworkR18", 17, 0, "IPX-118", 1, false },
         new object[] { "NetworkJavBus", 96, 0, "HEYZO-0929", 1, false },
         new object[] { "SiteJavDB", 255, 0, "SSIS-354", 1, false },
     };

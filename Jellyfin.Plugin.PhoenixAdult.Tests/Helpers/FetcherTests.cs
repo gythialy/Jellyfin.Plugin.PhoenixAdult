@@ -46,6 +46,25 @@ public class FetcherTests
         }
     }
 
+    [Fact]
+    public async Task Request_CallerUserAgentReplacesTheDefault()
+    {
+        using var handler = new RecordingHandler();
+        using var client = new HttpClientTestScope(handler);
+
+        using (await HTTP.Request("https://example.test/api", CancellationToken.None, new Dictionary<string, string> { ["User-Agent"] = "PhoenixAdult/1.0" }))
+        {
+        }
+
+        Assert.Equal("PhoenixAdult/1.0", handler.UserAgent);
+
+        using (await HTTP.Request("https://example.test/api", CancellationToken.None))
+        {
+        }
+
+        Assert.Equal(HTTP.GetUserAgent(), handler.UserAgent);
+    }
+
     private static async Task<string> FetchBodyText(string url, IDictionary<string, string>? headers)
     {
         // Release builds merge HtmlAgilityPack into the plugin assembly, so reflection avoids
@@ -68,11 +87,14 @@ public class FetcherTests
 
         public string? Referer { get; private set; }
 
+        public string? UserAgent { get; private set; }
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             CallCount++;
             Accept = string.Join(',', request.Headers.Accept.Select(value => value.ToString()));
             Referer = request.Headers.TryGetValues("Referer", out var values) ? values.Single() : null;
+            UserAgent = request.Headers.UserAgent.ToString();
             var response = new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent("<html><body>fixture</body></html>", Encoding.UTF8, "text/html"),

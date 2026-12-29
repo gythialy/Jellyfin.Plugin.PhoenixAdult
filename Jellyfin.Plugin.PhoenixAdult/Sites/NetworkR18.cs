@@ -1,7 +1,8 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
+using System.Net;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using MediaBrowser.Controller.Entities;
@@ -9,62 +10,46 @@ using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Providers;
 using MediaBrowser.Model.Entities;
 using MediaBrowser.Model.Providers;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using PhoenixAdult.Configuration;
 using PhoenixAdult.Helpers;
 using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
 {
+    /// <summary>
+    /// R18.dev serves the DMM/FANZA catalogue as an English JSON API.
+    /// There is no keyword search, so a lookup starts from the code: dvd_id answers
+    /// the content id, id carries the full record and the gallery.
+    /// </summary>
     internal class NetworkR18 : IProviderBase
     {
-        private static readonly IDictionary<string, string> CensoredWords = new Dictionary<string, string>
+        private const string BaseUrl = "https://r18.dev";
+        private const string DetailPath = "/videos/vod/movies/detail/-/";
+        private const string ActressImageBaseUrl = "https://awsimgsrc.dmm.com/dig/mono/actjpgs/";
+
+        // Cloudflare challenges every browser User-Agent on this host; an honest product UA passes.
+        private const string UserAgent = "PhoenixAdult/1.0 (+https://github.com/gythialy/Jellyfin.Plugin.PhoenixAdult)";
+
+        private static readonly Dictionary<string, string> RequestHeaders = new Dictionary<string, string>
         {
-            { "A*****t", "Assault" },
-            { "A****p", "Asleep" },
-            { "A***e", "Abuse" },
-            { "B***d", "Blood" },
-            { "B**d", "Bled" },
-            { "C***d", "Child" },
-            { "C*ck", "Cock" },
-            { "D******e", "Disgrace" },
-            { "D***king", "Drinking" },
-            { "D***k", "Drunk" },
-            { "D**g", "Drug" },
-            { "F*****g", "Forcing" },
-            { "F***e", "Force" },
-            { "G*******g", "Gangbang" },
-            { "G******g", "Gang Bang" },
-            { "H*********n", "Humiliation" },
-            { "H*******e", "Hypnotize" },
-            { "H*******m", "Hypnotism" },
-            { "H**t", "Hurt" },
-            { "I****t", "Incest" },
-            { "K****p", "Kidnap" },
-            { "K****r", "Killer" },
-            { "K**l", "Kill" },
-            { "K*d", "Kid" },
-            { "M************n", "Mother And Son" },
-            { "M****t", "Molest" },
-            { "P********t", "Passed Out" },
-            { "P****h", "Punish" },
-            { "R****g", "Raping" },
-            { "R**e", "Rape" },
-            { "RStepB****************r", "Stepbrother and Sister" },
-            { "S*********l", "School Girl" },
-            { "S********l", "Schoolgirl" },
-            { "S******g", "Sleeping" },
-            { "S*****t", "Student" },
-            { "S***e", "Slave" },
-            { "S**t", "Scat" },
-            { "Sch**l", "School" },
-            { "StepM************n", "Stepmother and Son" },
-            { "T******e", "Tentacle" },
-            { "T*****e", "Torture" },
-            { "U*********s", "Unconscious" },
-            { "V*****e", "Violate" },
-            { "V*****t", "Violent" },
-            { "Y********l", "Young Girl" },
+            ["User-Agent"] = UserAgent,
+            ["Accept"] = "application/json",
         };
+
+        private static readonly Regex ContentIdInPathRegex = new Regex(
+            @"/id=(?<id>[A-Za-z0-9]+)",
+            RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+        private static readonly Regex ContentIdRegex = new Regex(
+            @"^[A-Za-z0-9]+$",
+            RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+        private static long nextRequestTicks;
+
+        /// <summary>Gets or sets the minimum spacing between requests; tests set it to zero.</summary>
+        internal static int MinRequestIntervalMs { get; set; } = 1000;
 
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
@@ -74,38 +59,29 @@ namespace PhoenixAdult.Sites
                 return result;
             }
 
-            var searchJAVID = JavId.TryParse(searchTitle, out var normalizedJavId) ? normalizedJavId : null;
-            if (searchJAVID != null)
+            var code = JavId.TryParse(searchTitle, out var parsed)
+                ? parsed
+                : Helper.TryExtractJavId(searchTitle, out var extracted) ? extracted : null;
+            if (string.IsNullOrEmpty(code))
             {
-                searchTitle = searchJAVID;
+                return result;
             }
 
-            var url = Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum)) + searchTitle.Replace("-", " ", 1, StringComparison.OrdinalIgnoreCase);
-            var data = await Fetcher.Html(url, cancellationToken).ConfigureAwait(false);
-
-            var searchResults = data.SelectNodesSafe("//li[contains(@class, 'item-list')]");
-            foreach (var searchResult in searchResults)
+            var entry = await GetByCode(code, cancellationToken).ConfigureAwait(false);
+            var contentId = NonEmpty((string)entry?["content_id"]);
+            var title = NonEmpty((string)entry?["title"]);
+            if (contentId == null || title == null)
             {
-                var sceneURL = new Uri(searchResult.SelectSingleText(".//a/@href"));
-                string curID = Helper.Encode(sceneURL.AbsolutePath),
-                    sceneName = Decensor(searchResult.SelectSingleText(".//dt")),
-                    scenePoster = searchResult.SelectSingleText(".//img/@data-original"),
-                    javID = searchResult.SelectSingleText(".//img/@alt");
-
-                var res = new RemoteSearchResult
-                {
-                    ProviderIds = { { Plugin.Instance.Name, curID } },
-                    Name = $"{javID} {sceneName}",
-                    ImageUrl = scenePoster,
-                };
-
-                if (!string.IsNullOrEmpty(searchJAVID))
-                {
-                    res.IndexNumber = 100 - LevenshteinDistance.Calculate(searchJAVID, javID, StringComparison.OrdinalIgnoreCase);
-                }
-
-                result.Add(res);
+                return result;
             }
+
+            result.Add(new RemoteSearchResult
+            {
+                ProviderIds = { { Plugin.Instance.Name, Helper.Encode(contentId) } },
+                Name = $"{code} {title}",
+                ImageUrl = DmmImageUrl(NonEmpty((string)entry["images"]?["jacket_image"]?["large"])),
+                PremiereDate = DateParser.TryParseInvariant((string)entry["release_date"]),
+            });
 
             return result;
         }
@@ -113,98 +89,92 @@ namespace PhoenixAdult.Sites
         public async Task<MetadataResult<BaseItem>> Update(int[] siteNum, string[] sceneID, CancellationToken cancellationToken)
         {
             var result = SceneResult.EmptyMetadata();
-
-            if (sceneID == null)
+            if (sceneID == null || sceneID.Length == 0)
             {
                 return result;
             }
 
-            var sceneURL = Helper.Decode(sceneID[0]);
-            if (!sceneURL.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+            var contentId = ContentIdOf(sceneID[0]);
+            if (string.IsNullOrEmpty(contentId))
             {
-                sceneURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneURL;
+                return result;
             }
 
-            var sceneData = await Fetcher.Html(sceneURL, cancellationToken).ConfigureAwait(false);
-
-            result.Item.ExternalId = sceneURL;
-
-            var javID = sceneData.SelectSingleText("//dt[text()='DVD ID:']/following-sibling::dd[1]");
-            if (javID.StartsWith("--", StringComparison.OrdinalIgnoreCase))
+            var entry = await GetJson(ContentIdUrl(contentId), cancellationToken).ConfigureAwait(false);
+            var title = NonEmpty((string)entry?["title"]);
+            if (title == null)
             {
-                javID = sceneData.SelectSingleText("//dt[text()='Content ID:']/following-sibling::dd[1]");
+                return result;
             }
 
-            if (javID.Contains(' ', StringComparison.OrdinalIgnoreCase))
+            result.Item.Name = title;
+            result.Item.OriginalTitle = (NonEmpty((string)entry["dvd_id"]) ?? contentId).ToUpperInvariant();
+            result.Item.ExternalId = $"{BaseUrl}{DetailPath}id={contentId}/";
+
+            var description = NonEmpty((string)entry["comment"]);
+            if (description != null)
             {
-                javID = javID.Replace(" ", "-", StringComparison.OrdinalIgnoreCase);
+                result.Item.Overview = description;
             }
 
-            result.Item.OriginalTitle = javID.ToUpperInvariant();
-            result.Item.Name = Decensor(sceneData.SelectSingleText("//cite[@itemprop='name']"));
-            result.Item.Overview = Decensor(sceneData.SelectSingleText("//div[@class='cmn-box-description01']").Replace("Product Description", string.Empty, StringComparison.OrdinalIgnoreCase));
-
-            var studio = sceneData.SelectSingleText("//dd[@itemprop='productionCompany']");
-            if (!string.IsNullOrEmpty(studio))
+            var date = DateParser.TryParseInvariant((string)entry["release_date"]);
+            if (date.HasValue)
             {
-                result.Item.AddStudio(studio);
+                result.Item.PremiereDate = date.Value;
+                result.Item.ProductionYear = date.Value.Year;
             }
 
-            var date = sceneData.SelectSingleText("//dd[@itemprop='dateCreated']");
-            if (!string.IsNullOrEmpty(date))
+            var minutes = (int?)entry["runtime_minutes"];
+            if (minutes > 0)
             {
-                date = date
-                    .Replace(".", string.Empty, StringComparison.OrdinalIgnoreCase)
-                    .Replace(",", string.Empty, StringComparison.OrdinalIgnoreCase)
-                    .Replace("Sept", "Sep", StringComparison.OrdinalIgnoreCase)
-                    .Replace("June", "Jun", StringComparison.OrdinalIgnoreCase)
-                    .Replace("July", "Jul", StringComparison.OrdinalIgnoreCase)
-                    .Trim();
+                result.Item.RunTimeTicks = TimeSpan.FromMinutes(minutes.Value).Ticks;
+            }
 
-                if (DateParser.TryParseExact(date, "MMM dd yyyy") is DateTime sceneDateObj)
+            foreach (var company in new[] { entry["maker"], entry["label"] })
+            {
+                var studio = NonEmpty((string)company?["name"]);
+                if (studio != null)
                 {
-                    result.Item.PremiereDate = sceneDateObj;
+                    result.Item.AddStudio(studio);
                 }
             }
 
-            var genreNode = sceneData.SelectNodesSafe("//a[@itemprop='genre']");
-            foreach (var genreLink in genreNode)
+            foreach (var category in entry["categories"] as JArray ?? new JArray())
             {
-                var genreName = genreLink.InnerText;
-                genreName = Decensor(genreName);
-
-                result.Item.AddGenre(genreName);
+                var genre = NonEmpty((string)category["name"]);
+                if (genre != null)
+                {
+                    result.Item.AddGenre(genre);
+                }
             }
 
-            var actorsNode = sceneData.SelectNodesSafe("//div[@itemprop='actors']//span[@itemprop='name']");
-            foreach (var actorLink in actorsNode)
+            foreach (var actress in entry["actresses"] as JArray ?? new JArray())
             {
-                var actorName = actorLink.InnerText;
-
-                if (actorName != "----")
+                var name = FormatActorName(NonEmpty((string)actress["name"]));
+                if (name == null)
                 {
-                    switch (Plugin.Instance.Configuration.JAVActorNamingStyle)
-                    {
-                        case JAVActorNamingStyle.JapaneseStyle:
-                            actorName = string.Join(" ", actorName.Split().Reverse());
-                            break;
-                    }
-
-                    var actor = new PersonInfo
-                    {
-                        Name = actorName,
-                    };
-
-                    var photoXpath = string.Format(CultureInfo.InvariantCulture, "//div[@id='{0}']//img[contains(@alt, '{1}')]/@src", actorName.Replace(" ", string.Empty, StringComparison.OrdinalIgnoreCase), actorName);
-                    var actorPhoto = sceneData.SelectSingleText(photoXpath);
-
-                    if (!actorPhoto.Contains("nowprinting.gif", StringComparison.OrdinalIgnoreCase))
-                    {
-                        actor.ImageUrl = actorPhoto;
-                    }
-
-                    result.AddPerson(actor);
+                    continue;
                 }
+
+                var person = new PersonInfo
+                {
+                    Name = name,
+                    Type = PlatformAdapter.Actor,
+                };
+
+                var image = NonEmpty((string)actress["image_url"]);
+                if (image != null)
+                {
+                    person.ImageUrl = ActressImageBaseUrl + image;
+                }
+
+                ((List<PersonInfo>)result.People).Add(person);
+            }
+
+            var cover = DmmImageUrl(NonEmpty((string)entry["images"]?["jacket_image"]?["large"]));
+            if (cover != null)
+            {
+                result.Item.SetImage(new ItemImageInfo { Path = cover, Type = ImageType.Primary }, 0);
             }
 
             return result;
@@ -213,61 +183,191 @@ namespace PhoenixAdult.Sites
         public async Task<IEnumerable<RemoteImageInfo>> GetImages(int[] siteNum, string[] sceneID, BaseItem item, CancellationToken cancellationToken)
         {
             var result = new List<RemoteImageInfo>();
-
-            if (sceneID == null)
+            if (sceneID == null || sceneID.Length == 0)
             {
                 return result;
             }
 
-            var sceneURL = Helper.Decode(sceneID[0]);
-            if (!sceneURL.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+            var contentId = ContentIdOf(sceneID[0]);
+            if (string.IsNullOrEmpty(contentId))
             {
-                sceneURL = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneURL;
+                return result;
             }
 
-            var sceneData = await Fetcher.Html(sceneURL, cancellationToken).ConfigureAwait(false);
-
-            var img = sceneData.SelectSingleText("//img[contains(@alt, 'cover')]/@src");
-            result.Add(new RemoteImageInfo
+            var entry = await GetJson(ContentIdUrl(contentId), cancellationToken).ConfigureAwait(false);
+            if (entry == null)
             {
-                Url = img,
-                Type = ImageType.Primary,
-            });
+                return result;
+            }
 
-            var imgNodes = sceneData.SelectNodesSafe("//section[@id='product-gallery']//img");
-            foreach (var sceneImages in imgNodes)
+            var cover = DmmImageUrl(NonEmpty((string)entry["images"]?["jacket_image"]?["large"]));
+            if (cover != null)
             {
                 result.Add(new RemoteImageInfo
                 {
-                    Url = sceneImages.Attributes["data-src"].Value,
                     Type = ImageType.Primary,
+                    Url = cover,
                 });
+            }
 
-                result.Add(new RemoteImageInfo
+            foreach (var image in entry["gallery"] as JArray ?? new JArray())
+            {
+                var url = DmmImageUrl(NonEmpty((string)image["large"]));
+                if (url != null)
                 {
-                    Url = sceneImages.Attributes["data-src"].Value,
-                    Type = ImageType.Backdrop,
-                });
+                    result.Add(new RemoteImageInfo
+                    {
+                        Type = ImageType.Backdrop,
+                        Url = url,
+                    });
+                }
             }
 
             return result;
         }
 
-        private static string Decensor(string text)
+        /// <summary>
+        /// The dvd_id endpoint is the only way to turn a code into a content id;
+        /// its own record is thin (no gallery, blank cover URL), so the id record is read next.
+        /// </summary>
+        private static async Task<JObject> GetByCode(string code, CancellationToken cancellationToken)
         {
-            var result = text;
-
-            foreach (var word in CensoredWords)
+            var byDvdId = await GetJson(DvdIdUrl(code), cancellationToken).ConfigureAwait(false);
+            var contentId = NonEmpty((string)byDvdId?["content_id"]);
+            if (contentId == null)
             {
-                if (!result.Contains('*', StringComparison.OrdinalIgnoreCase))
+                return null;
+            }
+
+            var byContentId = await GetJson(ContentIdUrl(contentId), cancellationToken).ConfigureAwait(false);
+            if (byContentId == null)
+            {
+                return byDvdId;
+            }
+
+            byContentId["dvd_id"] = byContentId["dvd_id"] ?? byDvdId["dvd_id"] ?? code;
+            return byContentId;
+        }
+
+        private static string DvdIdUrl(string code)
+            => $"{BaseUrl}{DetailPath}dvd_id={Uri.EscapeDataString(code)}/json";
+
+        private static string ContentIdUrl(string contentId)
+            => $"{BaseUrl}{DetailPath}id={Uri.EscapeDataString(contentId)}/json";
+
+        private static string ContentIdOf(string sceneId)
+        {
+            var decoded = Helper.Decode(sceneId)?.Trim();
+            if (string.IsNullOrEmpty(decoded))
+            {
+                return null;
+            }
+
+            // Libraries saved before the switch to r18.dev hold the r18.com detail path.
+            var match = ContentIdInPathRegex.Match(decoded);
+            if (match.Success)
+            {
+                return match.Groups["id"].Value;
+            }
+
+            return ContentIdRegex.IsMatch(decoded) ? decoded : null;
+        }
+
+        private static string NonEmpty(string value)
+            => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+        /// <summary>
+        /// r18.dev serves the images from pics.r18.com, which refuses TLS from some networks;
+        /// pics.dmm.co.jp serves the same paths.
+        /// </summary>
+        private static string DmmImageUrl(string url)
+            => url?.Replace("https://pics.r18.com/", "https://pics.dmm.co.jp/", StringComparison.OrdinalIgnoreCase);
+
+        private static string FormatActorName(string actorName)
+        {
+            if (actorName == null)
+            {
+                return null;
+            }
+
+            if (Plugin.Instance.Configuration.JAVActorNamingStyle == JAVActorNamingStyle.JapaneseStyle)
+            {
+                return string.Join(" ", actorName.Split().Reverse());
+            }
+
+            return actorName;
+        }
+
+        private static async Task<JObject> GetJson(string url, CancellationToken cancellationToken)
+        {
+            await WaitRequestSlotAsync(cancellationToken).ConfigureAwait(false);
+
+            HTTP.HTTPResponse http;
+            try
+            {
+                http = await HTTP.Request(url, cancellationToken, RequestHeaders).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception e)
+            {
+                Logger.Warning($"r18.dev request failed for '{LogRedaction.SanitizeUrl(url)}': {LogRedaction.SanitizeException(e)}");
+                return null;
+            }
+
+            using (http)
+            {
+                if (http.StatusCode == HttpStatusCode.NotFound)
+                {
+                    Logger.Info($"r18.dev has no entry at '{LogRedaction.SanitizeUrl(url)}'");
+                    return null;
+                }
+
+                if (!http.IsOK)
+                {
+                    Logger.Warning($"r18.dev answered {(int)http.StatusCode} for '{LogRedaction.SanitizeUrl(url)}'");
+                    return null;
+                }
+
+                try
+                {
+                    return JObject.Parse(http.Content);
+                }
+                catch (JsonException e)
+                {
+                    Logger.Warning($"r18.dev returned no JSON for '{LogRedaction.SanitizeUrl(url)}': {LogRedaction.SanitizeException(e)}");
+                    return null;
+                }
+            }
+        }
+
+        private static async Task WaitRequestSlotAsync(CancellationToken cancellationToken)
+        {
+            var intervalMs = MinRequestIntervalMs;
+            if (intervalMs <= 0)
+            {
+                return;
+            }
+
+            var nowTicks = DateTime.UtcNow.Ticks;
+            long slotTicks;
+            while (true)
+            {
+                var previous = Interlocked.Read(ref nextRequestTicks);
+                slotTicks = Math.Max(nowTicks, previous);
+                if (Interlocked.CompareExchange(ref nextRequestTicks, slotTicks + (intervalMs * TimeSpan.TicksPerMillisecond), previous) == previous)
                 {
                     break;
                 }
-
-                result = result.Replace(word.Key, word.Value, StringComparison.OrdinalIgnoreCase);
             }
 
-            return result;
+            var waitTicks = slotTicks - nowTicks;
+            if (waitTicks > 0)
+            {
+                await Task.Delay(TimeSpan.FromTicks(waitTicks), cancellationToken).ConfigureAwait(false);
+            }
         }
     }
 }

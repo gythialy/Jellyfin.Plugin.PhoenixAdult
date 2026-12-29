@@ -1752,6 +1752,22 @@
         "user-report-2026-10-31"
       ],
       "note": "有码页有 sample-box 截图：验证 Backdrop 来自真实截图而不是海报兜底"
+    },
+    {
+      "id": "update-r18dev-ipx-118",
+      "kind": "update",
+      "handler": "NetworkR18",
+      "group": 17,
+      "site": 0,
+      "siteName": "R18",
+      "sceneUrl": "https://r18.dev/videos/vod/movies/detail/-/id=ipx00118/",
+      "source": [
+        "r18dev-2026-12-29"
+      ],
+      "note": "r18.dev JSON：content_id 记录给出封面、12 张截图与演员头像（dvd_id 记录只用来换 content id）",
+      "expectName": true,
+      "expectMinActors": 1,
+      "expectImages": true
     }
   ]
 }
