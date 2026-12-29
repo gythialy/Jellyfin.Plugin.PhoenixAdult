@@ -26,7 +26,6 @@
 | HeyDouga | 253 | SiteHeyDouga | 站点公告「緊急メンテナンス、復旧時期未定」 | 等站点恢复 |
 | D2Pass 家族（c0930 / h0930 / h4610） | 254 | NetworkD2Pass | D2Pass 维护公告，整站 403 | 等站点恢复 |
 | Gcolle | 252 | SiteGcolle | 改版为 Vite SPA，旧 /product_info.php 全部 302 到 /adult/unavailable/content | 需先逆向 SPA 接口，或站点恢复旧页面 |
-| ModelMediaAsia | 235 | SiteModelMediaAsia | 官方 API 域名失效（CF 1016/522），上游 2026-04 已删除该 provider | 域名恢复或提供镜像地址 |
 | JAVLibrary | 38 | NetworkJAVLibrary | 本机访问被 403（Cloudflare/地区） | 换出口后应可用 |
 | R18 | 17 | NetworkR18 | 本机访问被 406/403 | 换出口后应可用 |
 
@@ -81,7 +80,6 @@
 
 | 站点 | 组 | 说明 |
 |---|---|---|
-| ModelMediaAsia | 235 | 见上表（按需求支持其优先级，但域名已失效） |
 | Gcolle | 252 | 见上表 |
 | HeyDouga | 253 | 见上表 |
 | D2Pass 家族 | 254 | 见上表 |

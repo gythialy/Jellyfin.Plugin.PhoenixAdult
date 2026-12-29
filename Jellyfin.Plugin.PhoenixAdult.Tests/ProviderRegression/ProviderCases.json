@@ -1604,23 +1604,6 @@
       "expectMinActors": 1
     },
     {
-      "id": "search-modelmediaasia-235-0",
-      "kind": "search",
-      "handler": "SiteModelMediaAsia",
-      "group": 235,
-      "site": 0,
-      "siteName": "ModelMediaAsia",
-      "searchTerms": [
-        "MDCM-0013"
-      ],
-      "expectMinResults": 1,
-      "allowZero": true,
-      "source": [
-        "metatube-port-2026-10-30"
-      ],
-      "note": "ModelMediaAsia 官方 API 当前不可达（CF 1016/522）：0 结果不失败（allowZero），域名恢复后应转为严格用例"
-    },
-    {
       "id": "search-babepedia-231-0",
       "kind": "search",
       "handler": "ActorBabepedia",
