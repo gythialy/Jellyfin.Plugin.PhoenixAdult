@@ -21,22 +21,34 @@ namespace PhoenixAdult.Helpers.Utils
     /// </remarks>
     internal static class FlareSolverr
     {
-        private const string SessionId = "phoenix-adult";
-        private const int MaxTimeoutSeconds = 120;
-        private const int WarmupTimeoutSeconds = 60;
+        // FlareSolverr sessions are browser instances: concurrent requests on the same session are not safe.
+        // A small pool lets unrelated hosts solve in parallel instead of queueing behind one browser.
+        private const int SessionPoolSize = 3;
+
+        private const int MaxTimeoutSeconds = 30;
+        private const int WarmupTimeoutSeconds = 20;
+
+        private static readonly string[] SessionIds = { "phoenix-adult-1", "phoenix-adult-2", "phoenix-adult-3" };
 
         private static readonly HttpClient Http = HTTP.CreateClient(TimeSpan.FromSeconds(MaxTimeoutSeconds + 30));
 
-        // FlareSolverr sessions are browser instances: concurrent requests on the same session are not
-        // safe, so all calls are serialized.
-        private static readonly SemaphoreSlim Lock = new SemaphoreSlim(1, 1);
+        // One semaphore per session: callers spread over the pool instead of one global queue.
+        private static readonly SemaphoreSlim[] Pool =
+        {
+            new SemaphoreSlim(1, 1), new SemaphoreSlim(1, 1), new SemaphoreSlim(1, 1),
+        };
 
-        // One session per process; creating it on every request was a POST per call.
-        private static bool sessionCreated;
+        // Session creation and host warm-up are per session, not per process.
+        private static readonly bool[] SessionCreated = new bool[SessionPoolSize];
 
-        // Hosts whose session has already been warmed up (a plain GET so the browser context is
+        // Hosts whose session is already warmed up (a plain GET so the browser context is
         // established on the target origin and Cloudflare is passed).
-        private static readonly HashSet<string> WarmedHosts = new HashSet<string>();
+        private static readonly HashSet<string>[] WarmedHosts =
+        {
+            new HashSet<string>(), new HashSet<string>(), new HashSet<string>(),
+        };
+
+        private static int nextSlot;
 
         public static bool IsConfigured
             => !string.IsNullOrWhiteSpace(Plugin.Instance.Configuration.FlareSolverrURL);
@@ -61,7 +73,8 @@ namespace PhoenixAdult.Helpers.Utils
             var flareSolverrUrl = Plugin.Instance.Configuration.FlareSolverrURL.TrimEnd('/');
             var host = new Uri(url).Host;
 
-            await Lock.WaitAsync(cancellationToken).ConfigureAwait(false);
+            var slot = NextSlot();
+            await Pool[slot].WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
                 // Try up to twice: once directly, and once more after re-warming the session
@@ -70,8 +83,8 @@ namespace PhoenixAdult.Helpers.Utils
                 {
                     try
                     {
-                        await EnsureSession(flareSolverrUrl, cancellationToken).ConfigureAwait(false);
-                        await EnsureWarmed(flareSolverrUrl, host, cancellationToken).ConfigureAwait(false);
+                        await EnsureSession(flareSolverrUrl, slot, cancellationToken).ConfigureAwait(false);
+                        await EnsureWarmed(flareSolverrUrl, slot, host, cancellationToken).ConfigureAwait(false);
 
                         var request = new JObject
                         {
@@ -80,7 +93,7 @@ namespace PhoenixAdult.Helpers.Utils
                             ["postData"] = jsonBody,
                             ["contentType"] = "json",
                             ["headers"] = HeadersToJObject(headers),
-                            ["session"] = SessionId,
+                            ["session"] = SessionIds[slot],
                             ["maxTimeout"] = MaxTimeoutSeconds * 1000,
                         };
 
@@ -94,8 +107,8 @@ namespace PhoenixAdult.Helpers.Utils
                     catch (Exception e)
                     {
                         Logger.Error($"FlareSolverr attempt {attempt + 1} failed for '{LogRedaction.SanitizeUrl(url)}': {LogRedaction.SanitizeException(e)}");
-                        WarmedHosts.Remove(host);
-                        await DestroySession(flareSolverrUrl, cancellationToken).ConfigureAwait(false);
+                        WarmedHosts[slot].Remove(host);
+                        await DestroySession(flareSolverrUrl, slot, cancellationToken).ConfigureAwait(false);
                         if (attempt == 1)
                         {
                             throw;
@@ -105,7 +118,7 @@ namespace PhoenixAdult.Helpers.Utils
             }
             finally
             {
-                Lock.Release();
+                Pool[slot].Release();
             }
 
             return null;
@@ -129,14 +142,15 @@ namespace PhoenixAdult.Helpers.Utils
             var flareSolverrUrl = Plugin.Instance.Configuration.FlareSolverrURL.TrimEnd('/');
             var host = new Uri(url).Host;
 
-            await Lock.WaitAsync(cancellationToken).ConfigureAwait(false);
+            var slot = NextSlot();
+            await Pool[slot].WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
                 for (var attempt = 0; attempt < 2; attempt++)
                 {
                     try
                     {
-                        await EnsureSession(flareSolverrUrl, cancellationToken).ConfigureAwait(false);
+                        await EnsureSession(flareSolverrUrl, slot, cancellationToken).ConfigureAwait(false);
 
                         // No warm-up: some home pages crash the tab with a Cloudflare challenge
                         // while the API path still works.
@@ -145,7 +159,7 @@ namespace PhoenixAdult.Helpers.Utils
                         {
                             ["cmd"] = "request.get",
                             ["url"] = url,
-                            ["session"] = SessionId,
+                            ["session"] = SessionIds[slot],
                             ["maxTimeout"] = MaxTimeoutSeconds * 1000,
                         };
 
@@ -159,8 +173,8 @@ namespace PhoenixAdult.Helpers.Utils
                     catch (Exception e)
                     {
                         Logger.Error($"FlareSolverr attempt {attempt + 1} failed for '{LogRedaction.SanitizeUrl(url)}': {LogRedaction.SanitizeException(e)}");
-                        WarmedHosts.Remove(host);
-                        await DestroySession(flareSolverrUrl, cancellationToken).ConfigureAwait(false);
+                        WarmedHosts[slot].Remove(host);
+                        await DestroySession(flareSolverrUrl, slot, cancellationToken).ConfigureAwait(false);
                         if (attempt == 1)
                         {
                             throw;
@@ -170,7 +184,7 @@ namespace PhoenixAdult.Helpers.Utils
             }
             finally
             {
-                Lock.Release();
+                Pool[slot].Release();
             }
 
             return null;
@@ -231,20 +245,21 @@ namespace PhoenixAdult.Helpers.Utils
             var flareSolverrUrl = Plugin.Instance.Configuration.FlareSolverrURL.TrimEnd('/');
             var host = new Uri(url).Host;
 
-            await Lock.WaitAsync(cancellationToken).ConfigureAwait(false);
+            var slot = NextSlot();
+            await Pool[slot].WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
                 for (var attempt = 0; attempt < 2; attempt++)
                 {
                     try
                     {
-                        await EnsureSession(flareSolverrUrl, cancellationToken).ConfigureAwait(false);
+                        await EnsureSession(flareSolverrUrl, slot, cancellationToken).ConfigureAwait(false);
 
                         var request = new JObject
                         {
                             ["cmd"] = "request.get",
                             ["url"] = url,
-                            ["session"] = SessionId,
+                            ["session"] = SessionIds[slot],
                             ["maxTimeout"] = MaxTimeoutSeconds * 1000,
                         };
 
@@ -258,8 +273,8 @@ namespace PhoenixAdult.Helpers.Utils
                     catch (Exception e)
                     {
                         Logger.Error($"FlareSolverr attempt {attempt + 1} failed for '{LogRedaction.SanitizeUrl(url)}': {LogRedaction.SanitizeException(e)}");
-                        WarmedHosts.Remove(host);
-                        await DestroySession(flareSolverrUrl, cancellationToken).ConfigureAwait(false);
+                        WarmedHosts[slot].Remove(host);
+                        await DestroySession(flareSolverrUrl, slot, cancellationToken).ConfigureAwait(false);
                         if (attempt == 1)
                         {
                             throw;
@@ -269,23 +284,26 @@ namespace PhoenixAdult.Helpers.Utils
             }
             finally
             {
-                Lock.Release();
+                Pool[slot].Release();
             }
 
             return null;
         }
 
-        private static async Task EnsureSession(string flareSolverrUrl, CancellationToken cancellationToken)
+        private static int NextSlot() => (int)((uint)Interlocked.Increment(ref nextSlot) % SessionPoolSize);
+
+        private static async Task EnsureSession(string flareSolverrUrl, int slot, CancellationToken cancellationToken)
         {
-            if (sessionCreated)
+            if (SessionCreated[slot])
             {
                 return;
             }
 
+            var sessionId = SessionIds[slot];
             var create = new JObject
             {
                 ["cmd"] = "sessions.create",
-                ["session"] = SessionId,
+                ["session"] = sessionId,
             };
 
             // A session that already exists is an error response, not a failure: reuse it.
@@ -296,24 +314,24 @@ namespace PhoenixAdult.Helpers.Utils
             catch (Exception e) when (!(e is OperationCanceledException)
                 && e.Message.Contains("already", StringComparison.OrdinalIgnoreCase))
             {
-                Logger.Debug($"FlareSolverr session '{SessionId}' already exists");
+                Logger.Debug($"FlareSolverr session '{sessionId}' already exists");
             }
 
-            sessionCreated = true;
+            SessionCreated[slot] = true;
         }
 
-        private static async Task DestroySession(string flareSolverrUrl, CancellationToken cancellationToken)
+        private static async Task DestroySession(string flareSolverrUrl, int slot, CancellationToken cancellationToken)
         {
             try
             {
                 var destroy = new JObject
                 {
                     ["cmd"] = "sessions.destroy",
-                    ["session"] = SessionId,
+                    ["session"] = SessionIds[slot],
                 };
 
                 await SendCommand(flareSolverrUrl, destroy, cancellationToken).ConfigureAwait(false);
-                sessionCreated = false;
+                SessionCreated[slot] = false;
             }
             catch (OperationCanceledException)
             {
@@ -325,9 +343,9 @@ namespace PhoenixAdult.Helpers.Utils
             }
         }
 
-        private static async Task EnsureWarmed(string flareSolverrUrl, string host, CancellationToken cancellationToken)
+        private static async Task EnsureWarmed(string flareSolverrUrl, int slot, string host, CancellationToken cancellationToken)
         {
-            if (WarmedHosts.Contains(host))
+            if (WarmedHosts[slot].Contains(host))
             {
                 return;
             }
@@ -336,7 +354,7 @@ namespace PhoenixAdult.Helpers.Utils
             {
                 ["cmd"] = "request.get",
                 ["url"] = $"https://{host}/",
-                ["session"] = SessionId,
+                ["session"] = SessionIds[slot],
                 ["maxTimeout"] = WarmupTimeoutSeconds * 1000,
             };
 
@@ -345,7 +363,7 @@ namespace PhoenixAdult.Helpers.Utils
                 var result = await SendCommand(flareSolverrUrl, warm, cancellationToken).ConfigureAwait(false);
                 if (result?["solution"]?["status"]?.Value<int>() == 200)
                 {
-                    WarmedHosts.Add(host);
+                    WarmedHosts[slot].Add(host);
                 }
             }
             catch (OperationCanceledException)
