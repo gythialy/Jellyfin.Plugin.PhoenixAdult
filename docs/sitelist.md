@@ -2738,7 +2738,6 @@ _由 `data/SiteList.json` 生成：218 个网络，2285 个站点条目。_
 | 232 | ActorAvLeague | AV-LEAGUE |
 | 233 | ActorThePornDB | ThePornDB |
 | 234 | SiteMadouQu | MadouQu |
-| 235 | SiteModelMediaAsia | ModelMediaAsia |
 | 236 | NetworkPondo | 10musume, 1Pondo, MuraMura, PacoPacomama |
 | 237 | NetworkFaleno | Dahlia, Faleno |
 | 238 | SiteFC2 | FC2 |
@@ -2760,4 +2759,4 @@ _由 `data/SiteList.json` 生成：218 个网络，2285 个站点条目。_
 | 254 | NetworkD2Pass | c0930, h0930, h4610 |
 | 255 | SiteJavDB | JavDB |
 
-Babepedia / AV-LEAGUE / ThePornDB are actor sources. ModelMediaAsia, Gcolle, HeyDouga and the D2Pass family are currently down or redesigned; their regression cases use allowZero.
+Babepedia / AV-LEAGUE / ThePornDB are actor sources. Gcolle, HeyDouga and the D2Pass family are currently down or redesigned; their regression cases use allowZero. ModelMediaAsia (group 235) was removed: its API domain no longer resolves.

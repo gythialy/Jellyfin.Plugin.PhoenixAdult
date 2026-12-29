@@ -601,7 +601,7 @@ namespace PhoenixAdult.Providers
                 }
                 catch (Exception e)
                 {
-                    Logger.Error($"multi-search failed {source.Group}:{source.Site}: {e.Message}");
+                    Logger.Error($"multi-search failed {source.Group}:{source.Site}: {e.GetType().Name}: {e.Message}{Environment.NewLine}{LogRedaction.SanitizeText(e.StackTrace ?? string.Empty)}");
                     await Analytics.Send(
                         new AnalyticsExeption
                         {

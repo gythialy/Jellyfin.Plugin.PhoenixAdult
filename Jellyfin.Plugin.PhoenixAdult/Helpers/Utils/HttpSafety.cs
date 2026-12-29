@@ -11,6 +11,8 @@ namespace PhoenixAdult.Helpers.Utils
     /// </summary>
     internal static class HttpSafety
     {
+        private static bool AllowFakeIpDns => Plugin.Instance?.Configuration?.AllowFakeIpDns == true;
+
         internal static bool TryGetHttpUri(string url, out Uri uri)
         {
             uri = null;
@@ -50,6 +52,17 @@ namespace PhoenixAdult.Helpers.Utils
         }
 
         internal static bool IsPublicAddress(IPAddress address)
+            => IsPublicAddress(address, AllowFakeIpDns);
+
+        /// <summary>
+        /// Whether the address may be contacted by the server-side proxy.
+        /// The fake-IP DNS range is accepted only when the configuration allows it: a LAN DNS
+        /// with policy routing answers every host with 198.18.x, which would fail all image downloads.
+        /// </summary>
+        /// <param name="address">Address to classify.</param>
+        /// <param name="allowFakeIpDns">Whether 198.18.0.0/15 counts as public.</param>
+        /// <returns>True when the address may be contacted.</returns>
+        internal static bool IsPublicAddress(IPAddress address, bool allowFakeIpDns)
         {
             if (address.IsIPv4MappedToIPv6)
             {
@@ -64,6 +77,11 @@ namespace PhoenixAdult.Helpers.Utils
 
             var first = bytes[0];
             var second = bytes[1];
+
+            if (allowFakeIpDns && first == 198 && (second == 18 || second == 19))
+            {
+                return true;
+            }
 
             // Carrier-grade NAT, documentation, benchmarking, multicast and reserved ranges
             // are not valid origins for a server-side anonymous proxy.

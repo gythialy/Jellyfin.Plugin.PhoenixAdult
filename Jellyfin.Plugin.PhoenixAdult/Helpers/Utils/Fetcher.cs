@@ -196,7 +196,14 @@ namespace PhoenixAdult.Helpers.Utils
                 (string Page, DateTime ExpiresUtc) result;
                 try
                 {
-                    result = await entry.Value.ConfigureAwait(false);
+                    // Waiting honours the caller's token: the shared solve runs on (the cache keeps it
+                    // for the next caller), but this caller stops at its own timeout instead of
+                    // hanging on someone else's challenge.
+                    result = await entry.Value.WaitAsync(cancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
                 }
                 catch
                 {
