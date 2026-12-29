@@ -452,6 +452,9 @@ namespace PhoenixAdult.Helpers.Utils
                 CacheHandler.InvalidateCache(currentUri);
             }
 
+            var hasCallerUserAgent = headers != null
+                && headers.Keys.Any(key => string.Equals(key, "User-Agent", StringComparison.OrdinalIgnoreCase));
+
             for (var redirectCount = 0; ; redirectCount++)
             {
                 if (options?.ValidateUrl != null)
@@ -462,7 +465,12 @@ namespace PhoenixAdult.Helpers.Utils
                 var request = new HttpRequestMessage(method, currentUri);
                 using (request)
                 {
-                    request.Headers.TryAddWithoutValidation("User-Agent", GetUserAgent());
+                    // Some sites (r18.dev among them) challenge a browser User-Agent, so a caller that
+                    // supplies one gets it sent instead of the default.
+                    if (!hasCallerUserAgent)
+                    {
+                        request.Headers.TryAddWithoutValidation("User-Agent", GetUserAgent());
+                    }
 
                     // Look like a browser navigation: several WAFs (Cloudflare) reject
                     // requests that only carry a User-Agent.
