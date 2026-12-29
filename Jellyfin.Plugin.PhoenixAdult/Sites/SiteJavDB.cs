@@ -653,10 +653,20 @@ namespace PhoenixAdult.Sites
         /// <summary>Same title when both codes match after removing spaces and hyphens.</summary>
         private static bool IsSameCode(string left, string right)
         {
-            var first = CodeSeparatorRegex.Replace(left ?? string.Empty, string.Empty);
-            var second = CodeSeparatorRegex.Replace(right ?? string.Empty, string.Empty);
+            var first = CodeKey(left);
+            var second = CodeKey(right);
             return first.Length > 0 && second.Length > 0
                 && first.Equals(second, StringComparison.OrdinalIgnoreCase);
+        }
+
+        // JavDB writes an FC2 code as "FC2-<number>" while a file name carries "FC2-PPV-<number>";
+        // normalising through JavId makes both sides agree.
+        private static string CodeKey(string value)
+        {
+            var text = value ?? string.Empty;
+            return string.IsNullOrWhiteSpace(text)
+                ? string.Empty
+                : CodeSeparatorRegex.Replace(JavId.Normalize(text), string.Empty);
         }
 
         /// <summary>Drop a trailing colon from a panel label.</summary>
