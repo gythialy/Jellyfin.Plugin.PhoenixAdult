@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Net;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -32,8 +33,16 @@ namespace PhoenixAdult.Sites
 
         private const string LocaleQuery = "locale=zh";
 
+        /// <summary>JavDB meters quota per IP: requests wait for this interval apart.</summary>
+        private const int MinRequestIntervalMs = 1000;
+
         /// <summary>Max images per GetImages call.</summary>
         private const int MaxImages = 30;
+
+        /// <summary>Retries after an HTTP 429, waiting this long before each one.</summary>
+        private static readonly int[] TooManyRequestsBackoffMs = { 2000, 5000 };
+
+        private static readonly SemaphoreSlim RequestSlot = new SemaphoreSlim(1, 1);
 
         /// <summary>Runtime from the runtime row, e.g. "60 min" or "41:50".</summary>
         private static readonly Regex RuntimeRegex = new Regex(
@@ -54,6 +63,8 @@ namespace PhoenixAdult.Sites
         private static readonly Regex JapaneseRegex = new Regex(
             @"[\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF]",
             RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+        private static DateTime lastRequestUtc = DateTime.MinValue;
 
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
@@ -521,19 +532,35 @@ namespace PhoenixAdult.Sites
             var headers = GetHeaders(baseUrl);
             var cookies = GetCookies();
 
-            try
+            for (var attempt = 0; ; attempt++)
             {
-                var html = await HTML.ElementFromURL(url, cancellationToken, headers, cookies).ConfigureAwait(false);
-                if (IsUsable(html) && !LooksLikeChallenge(html))
+                await WaitRequestSlotAsync(cancellationToken).ConfigureAwait(false);
+
+                try
                 {
-                    return html;
+                    var (html, status, isOk) = await HTML.ElementFromURLWithStatus(url, cancellationToken, headers, cookies).ConfigureAwait(false);
+                    if (isOk && IsUsable(html) && !LooksLikeChallenge(html))
+                    {
+                        return html;
+                    }
+
+                    if (status == HttpStatusCode.TooManyRequests && attempt < TooManyRequestsBackoffMs.Length)
+                    {
+                        var delayMs = TooManyRequestsBackoffMs[attempt];
+                        Logger.Warning($"[JavDB] HTTP 429 for '{LogRedaction.SanitizeUrl(url)}'; retrying in {delayMs} ms");
+                        await Task.Delay(delayMs, cancellationToken).ConfigureAwait(false);
+                        continue;
+                    }
                 }
-            }
-            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
-            {
-                Logger.Debug($"[JavDB] Direct request failed for '{url}': {e.Message}");
+                catch (Exception e) when (!cancellationToken.IsCancellationRequested)
+                {
+                    Logger.Debug($"[JavDB] Direct request failed for '{url}': {e.Message}");
+                }
+
+                break;
             }
 
+            await WaitRequestSlotAsync(cancellationToken).ConfigureAwait(false);
             try
             {
                 var html = await Fetcher.Html(url, cancellationToken, headers, cookies).ConfigureAwait(false);
@@ -546,10 +573,33 @@ namespace PhoenixAdult.Sites
             }
         }
 
-        /// <summary>OuterHtml throws on the detached node returned for non-200 responses.</summary>
+        /// <summary>Space the requests: JavDB meters quota per IP and answers 429 when they burst.</summary>
+        private static async Task WaitRequestSlotAsync(CancellationToken cancellationToken)
+        {
+            await RequestSlot.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                var waitMs = MinRequestIntervalMs - (int)(DateTime.UtcNow - lastRequestUtc).TotalMilliseconds;
+                if (waitMs > 0)
+                {
+                    await Task.Delay(waitMs, cancellationToken).ConfigureAwait(false);
+                }
+
+                lastRequestUtc = DateTime.UtcNow;
+            }
+            finally
+            {
+                RequestSlot.Release();
+            }
+        }
+
+        /// <summary>
+        /// OuterHtml throws on the detached node returned for non-200 responses;
+        /// an empty document (new HtmlDocument().DocumentNode) has no children to walk at all.
+        /// </summary>
         private static bool IsUsable(HtmlNode node)
         {
-            if (node == null)
+            if (node == null || node.ChildNodes.Count == 0)
             {
                 return false;
             }
@@ -561,6 +611,11 @@ namespace PhoenixAdult.Sites
             catch (InvalidOperationException)
             {
                 // Malformed node: HtmlAgilityPack throws while walking it.
+                return false;
+            }
+            catch (NullReferenceException)
+            {
+                // HtmlAgilityPack dereferences a missing owner document while walking.
                 return false;
             }
         }
