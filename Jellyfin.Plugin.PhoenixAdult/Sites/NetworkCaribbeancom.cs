@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using MediaBrowser.Controller.Entities;
@@ -17,6 +18,18 @@ namespace PhoenixAdult.Sites
 {
     internal class NetworkCaribbeancom : IProviderBase
     {
+        static NetworkCaribbeancom()
+        {
+            try
+            {
+                Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+            }
+            catch (ArgumentException)
+            {
+                // Already registered: the provider is process-wide.
+            }
+        }
+
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
             var result = new List<RemoteSearchResult>();
@@ -25,7 +38,7 @@ namespace PhoenixAdult.Sites
                 return result;
             }
 
-            var splitedSearchTitle = searchTitle.Split();
+            var splitedSearchTitle = searchTitle.Split(new[] { ' ', '-', '_' }, StringSplitOptions.RemoveEmptyEntries);
             var movieID = string.Empty;
             if (splitedSearchTitle.Length > 1 && int.TryParse(splitedSearchTitle[0], out _) && int.TryParse(splitedSearchTitle[1], out _))
             {
@@ -111,6 +124,16 @@ namespace PhoenixAdult.Sites
 
             result.Item.Name = sceneData.SelectSingleText("//div[contains(@class, 'heading')]//h1");
             result.Item.Overview = sceneData.SelectSingleText("//p[@itemprop='description']");
+            if (string.IsNullOrEmpty(result.Item.Overview))
+            {
+                // The English page no longer carries the description; the Japanese page still does.
+                var descriptionUrl = ToJapaneseUrl(sceneURL);
+                if (!string.IsNullOrEmpty(descriptionUrl))
+                {
+                    var japaneseData = await Fetcher.Html(descriptionUrl, cancellationToken).ConfigureAwait(false);
+                    result.Item.Overview = japaneseData.SelectSingleText("//p[@itemprop='description']");
+                }
+            }
 
             var movieSpecNodes = sceneData.SelectNodesSafe("//li[@class='movie-spec' or @class='movie-detail__spec']");
             foreach (var movieSpec in movieSpecNodes)
@@ -223,6 +246,15 @@ namespace PhoenixAdult.Sites
             }
 
             return result;
+        }
+
+        private static string ToJapaneseUrl(string sceneUrl)
+        {
+            const string EnglishPrefix = "https://en.caribbeancom.com/eng/";
+            const string JapanesePrefix = "https://www.caribbeancom.com/";
+            return sceneUrl != null && sceneUrl.StartsWith(EnglishPrefix, StringComparison.OrdinalIgnoreCase)
+                ? JapanesePrefix + sceneUrl.Substring(EnglishPrefix.Length)
+                : string.Empty;
         }
     }
 }
