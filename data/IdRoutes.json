@@ -345,29 +345,21 @@
         },
         {
             "Id": "fc2",
-            "Note": "FC2-PPV：官方站 + 镜像/数据库 + JavDB",
+            "Note": "FC2-PPV：FC2Hub + JavDB + FC2CMADB",
             "IdPrefix": "FC2-PPV-",
             "Labels": [],
             "LabelRegex": "",
             "Sites": [
-                [
-                    238,
-                    0
-                ],
-                [
-                    242,
-                    0
-                ],
-                [
-                    249,
-                    0
-                ],
                 [
                     248,
                     0
                 ],
                 [
                     255,
+                    0
+                ],
+                [
+                    256,
                     0
                 ]
             ]

@@ -28,6 +28,11 @@ namespace PhoenixAdult.Sites
     {
         private const string SiteName = "FC2Hub";
 
+        private static readonly IDictionary<string, string> Headers = new Dictionary<string, string>
+        {
+            ["Referer"] = "https://javten.com/",
+        };
+
         private static readonly Regex Fc2NumberRegex = new Regex(
             @"(?:FC2[-_\s]?(?:PPV)?[-_\s]?)?(?<num>[0-9]{6,8})",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
@@ -63,51 +68,60 @@ namespace PhoenixAdult.Sites
                     return result;
                 }
 
-                var searchUrl = Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum)) + Uri.EscapeDataString(number);
-                var page = await LoadPage(searchUrl, cancellationToken).ConfigureAwait(false);
-                if (page == null)
+                // The bare number sometimes misses; the site's own FC2-PPV prefix is the fallback spelling.
+                foreach (var keyword in new[] { number, $"FC2-PPV-{number}" })
                 {
-                    return result;
-                }
-
-                // A hit redirects to the scene page, which is the detail page itself.
-                var finalUrl = page.Value.Url;
-                if (!string.IsNullOrEmpty(finalUrl) && VideoPathRegex.IsMatch(finalUrl))
-                {
-                    return await ParseSingleResult(siteNum, finalUrl, cancellationToken).ConfigureAwait(false);
-                }
-
-                var doc = HTML.ElementFromString(page.Value.Content);
-                if (VideoPathRegex.IsMatch(doc.SelectSingleText("//link[@rel='canonical']/@href")))
-                {
-                    var canonical = doc.SelectSingleText("//link[@rel='canonical']/@href");
-                    return await ParseSingleResult(siteNum, MakeAbsolute(searchUrl, canonical), cancellationToken).ConfigureAwait(false);
-                }
-
-                var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                foreach (var link in doc.SelectNodesSafe("//a[contains(@href,'/video/')]"))
-                {
-                    var href = MakeAbsolute(searchUrl, link.GetAttributeValue("href", string.Empty));
-                    var path = VideoPathRegex.Match(href);
-                    if (!path.Success || !seen.Add(path.Value))
+                    var searchUrl = Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum)) + Uri.EscapeDataString(keyword);
+                    var page = await LoadPage(searchUrl, cancellationToken).ConfigureAwait(false);
+                    if (page == null)
                     {
                         continue;
                     }
 
-                    var title = link.SelectSingleText(".//img/@alt");
-                    if (string.IsNullOrEmpty(title))
+                    // A hit redirects to the scene page, which is the detail page itself.
+                    var finalUrl = page.Value.Url;
+                    if (!string.IsNullOrEmpty(finalUrl) && VideoPathRegex.IsMatch(finalUrl))
                     {
-                        title = link.InnerText.Trim();
+                        return await ParseSingleResult(siteNum, finalUrl, cancellationToken).ConfigureAwait(false);
                     }
 
-                    var image = MakeAbsolute(searchUrl, link.SelectSingleText(".//img/@src"));
-                    result.Add(new RemoteSearchResult
+                    var doc = HTML.ElementFromString(page.Value.Content);
+                    if (VideoPathRegex.IsMatch(doc.SelectSingleText("//link[@rel='canonical']/@href")))
                     {
-                        ProviderIds = { { Plugin.Instance.Name, Helper.Encode(href) } },
-                        Name = string.IsNullOrEmpty(title) ? $"FC2-{path.Groups["num"].Value} [{SiteName}]" : $"{Helper.ParseTitle(title, siteNum)} [{SiteName}]",
-                        SearchProviderName = Plugin.Instance.Name,
-                        ImageUrl = image,
-                    });
+                        var canonical = doc.SelectSingleText("//link[@rel='canonical']/@href");
+                        return await ParseSingleResult(siteNum, MakeAbsolute(searchUrl, canonical), cancellationToken).ConfigureAwait(false);
+                    }
+
+                    var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var link in doc.SelectNodesSafe("//a[contains(@href,'/video/')]"))
+                    {
+                        var href = MakeAbsolute(searchUrl, link.GetAttributeValue("href", string.Empty));
+                        var path = VideoPathRegex.Match(href);
+                        if (!path.Success || !seen.Add(path.Value))
+                        {
+                            continue;
+                        }
+
+                        var title = link.SelectSingleText(".//img/@alt");
+                        if (string.IsNullOrEmpty(title))
+                        {
+                            title = link.InnerText.Trim();
+                        }
+
+                        var image = MakeAbsolute(searchUrl, link.SelectSingleText(".//img/@src"));
+                        result.Add(new RemoteSearchResult
+                        {
+                            ProviderIds = { { Plugin.Instance.Name, Helper.Encode(href) } },
+                            Name = string.IsNullOrEmpty(title) ? $"FC2-{path.Groups["num"].Value} [{SiteName}]" : $"{Helper.ParseTitle(title, siteNum)} [{SiteName}]",
+                            SearchProviderName = Plugin.Instance.Name,
+                            ImageUrl = image,
+                        });
+                    }
+
+                    if (result.Count > 0)
+                    {
+                        break;
+                    }
                 }
             }
             catch (Exception e) when (!cancellationToken.IsCancellationRequested)
@@ -337,23 +351,32 @@ namespace PhoenixAdult.Sites
 
         private static async Task<(string Url, string Content)?> LoadPage(string url, CancellationToken cancellationToken)
         {
-            try
+            // The origin occasionally answers 500; one more try usually succeeds.
+            for (var attempt = 0; attempt < 2; attempt++)
             {
-                var http = await HTTP.Request(url, cancellationToken).ConfigureAwait(false);
-                if (http.IsOK && !Fetcher.IsCloudflareChallenge(http.Content) && !string.IsNullOrWhiteSpace(http.Content))
+                if (attempt > 0)
                 {
-                    return (http.ResponseUrl?.AbsoluteUri ?? url, http.Content);
+                    await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken).ConfigureAwait(false);
                 }
 
-                var solved = await FlareSolverr.GetHtml(url, cancellationToken).ConfigureAwait(false);
-                if (!string.IsNullOrWhiteSpace(solved) && !Fetcher.IsCloudflareChallenge(solved))
+                try
                 {
-                    return (url, solved);
+                    var http = await HTTP.Request(url, cancellationToken, Headers).ConfigureAwait(false);
+                    if (http.IsOK && !Fetcher.IsCloudflareChallenge(http.Content) && !string.IsNullOrWhiteSpace(http.Content))
+                    {
+                        return (http.ResponseUrl?.AbsoluteUri ?? url, http.Content);
+                    }
+
+                    var solved = await FlareSolverr.GetHtml(url, cancellationToken).ConfigureAwait(false);
+                    if (!string.IsNullOrWhiteSpace(solved) && !Fetcher.IsCloudflareChallenge(solved))
+                    {
+                        return (url, solved);
+                    }
                 }
-            }
-            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
-            {
-                Logger.Error($"FC2Hub page error: \"{url}\" ({e.Message})");
+                catch (Exception e) when (!cancellationToken.IsCancellationRequested)
+                {
+                    Logger.Error($"FC2Hub page error: \"{url}\" ({e.Message})");
+                }
             }
 
             return null;
