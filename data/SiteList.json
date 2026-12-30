@@ -1001,8 +1001,7 @@
         "17": {
             "0": [
                 "R18",
-                "https://www.r18.com",
-                "/common/search/searchword="
+                "https://r18.dev"
             ]
         },
         "18": {
@@ -8993,13 +8992,6 @@
                 "https://madouqu.com/?s="
             ]
         },
-        "235": {
-            "0": [
-                "ModelMediaAsia",
-                "https://modelmediaasia.com",
-                "https://model-api.bvncmsldo.com/api/v2/search?keyword="
-            ]
-        },
         "236": {
             "0": [
                 "10musume",
@@ -9178,6 +9170,13 @@
                 "JavDB",
                 "https://javdb.com",
                 "/search?q="
+            ]
+        },
+        "256": {
+            "0": [
+                "FC2CMADB",
+                "https://fc2cmadb.com",
+                "/articles/"
             ]
         }
     },
@@ -9404,7 +9403,6 @@
         "232": "ActorAvLeague",
         "233": "ActorThePornDB",
         "234": "SiteMadouQu",
-        "235": "SiteModelMediaAsia",
         "236": "NetworkPondo",
         "237": "NetworkFaleno",
         "238": "SiteFC2",
@@ -9424,7 +9422,8 @@
         "252": "SiteGcolle",
         "253": "SiteHeyDouga",
         "254": "NetworkD2Pass",
-        "255": "SiteJavDB"
+        "255": "SiteJavDB",
+        "256": "SiteFC2CMADB"
     },
     "Abbrieviations": {
         "^18og": "18OnlyGirls",

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -10,6 +11,7 @@ using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Providers;
 using MediaBrowser.Model.Entities;
 using MediaBrowser.Model.Providers;
+using PhoenixAdult.Helpers;
 using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
@@ -17,8 +19,6 @@ namespace PhoenixAdult.Sites
     internal class SiteJavDatabase : IProviderBase
     {
         private const string SiteName = "JAVDatabase";
-
-        private const string BaseUrl = "https://www.javdatabase.com";
 
         private static readonly Dictionary<string, string[]> SceneActorsDb = new Dictionary<string, string[]>
         {
@@ -94,7 +94,7 @@ namespace PhoenixAdult.Sites
                 .Replace("13DSVR-", "DSVR-", StringComparison.OrdinalIgnoreCase)
                 .Replace("3DSVR-", "DSVR-", StringComparison.OrdinalIgnoreCase);
 
-            var searchUrl = $"{BaseUrl}/movies/{searchTitle.Replace(" ", "-").ToLower()}/";
+            var searchUrl = Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum)) + Uri.EscapeDataString(searchTitle);
             var doc = await Fetcher.Html(searchUrl, cancellationToken);
 
             var searchResults = new List<RemoteSearchResult>();
@@ -103,20 +103,28 @@ namespace PhoenixAdult.Sites
             {
                 foreach (var node in nodes)
                 {
-                    var titleNoFormatting = node.SelectSingleNode(".//div[@class='mt-auto']/a").InnerText.Trim();
-                    var javId = node.SelectSingleNode(".//p//a[contains(@class, 'cut-text')]").InnerText.Trim();
-                    var sceneUrl = node.SelectSingleNode(".//p//a[contains(@class, 'cut-text')]").GetAttributeValue("href", string.Empty);
+                    var titleNode = node.SelectSingleNode(".//div[@class='mt-auto']/a");
+                    var idNode = node.SelectSingleNode(".//p//a[contains(@class, 'cut-text')]");
+                    if (titleNode == null || idNode == null)
+                    {
+                        // Hero cards use a different layout without a code link, so they cannot match a code search.
+                        continue;
+                    }
+
+                    var titleNoFormatting = titleNode.InnerText.Trim();
+                    var javId = idNode.InnerText.Trim();
+                    var sceneUrl = idNode.GetAttributeValue("href", string.Empty);
                     var curId = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(sceneUrl));
 
                     var date = node.SelectNodes(".//div[@class='mt-auto']/text()");
                     var releaseDate = string.Empty;
-                    if (date != null)
+                    if (date != null && date.Count > 1 && DateTime.TryParse(date[1].InnerText.Trim(), CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsedDate))
                     {
-                        releaseDate = DateTime.Parse(date[1].InnerText.Trim()).ToString("yyyy-MM-dd");
+                        releaseDate = parsedDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
                     }
                     else if (searchDate.HasValue)
                     {
-                        releaseDate = searchDate.Value.ToString("yyyy-MM-dd");
+                        releaseDate = searchDate.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
                     }
 
                     var displayDate = !string.IsNullOrEmpty(releaseDate) ? releaseDate : string.Empty;

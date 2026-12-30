@@ -1604,23 +1604,6 @@
       "expectMinActors": 1
     },
     {
-      "id": "search-modelmediaasia-235-0",
-      "kind": "search",
-      "handler": "SiteModelMediaAsia",
-      "group": 235,
-      "site": 0,
-      "siteName": "ModelMediaAsia",
-      "searchTerms": [
-        "MDCM-0013"
-      ],
-      "expectMinResults": 1,
-      "allowZero": true,
-      "source": [
-        "metatube-port-2026-10-30"
-      ],
-      "note": "ModelMediaAsia 官方 API 当前不可达（CF 1016/522）：0 结果不失败（allowZero），域名恢复后应转为严格用例"
-    },
-    {
       "id": "search-babepedia-231-0",
       "kind": "search",
       "handler": "ActorBabepedia",
@@ -1769,6 +1752,22 @@
         "user-report-2026-10-31"
       ],
       "note": "有码页有 sample-box 截图：验证 Backdrop 来自真实截图而不是海报兜底"
+    },
+    {
+      "id": "update-r18dev-ipx-118",
+      "kind": "update",
+      "handler": "NetworkR18",
+      "group": 17,
+      "site": 0,
+      "siteName": "R18",
+      "sceneUrl": "https://r18.dev/videos/vod/movies/detail/-/id=ipx00118/",
+      "source": [
+        "r18dev-2026-12-29"
+      ],
+      "note": "r18.dev JSON：content_id 记录给出封面、12 张截图与演员头像（dvd_id 记录只用来换 content id）",
+      "expectName": true,
+      "expectMinActors": 1,
+      "expectImages": true
     }
   ]
 }

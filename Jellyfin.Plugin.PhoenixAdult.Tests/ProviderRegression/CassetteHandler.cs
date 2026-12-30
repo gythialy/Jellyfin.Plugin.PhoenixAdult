@@ -109,9 +109,13 @@ internal sealed class CassetteHandler : HttpMessageHandler
         {
             Timeout = TimeSpan.FromSeconds(60),
         };
-        client.DefaultRequestHeaders.TryAddWithoutValidation(
-            "User-Agent",
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/110.0.0.0 Safari/537.36");
+        if (!request.Headers.Contains("User-Agent"))
+        {
+            client.DefaultRequestHeaders.TryAddWithoutValidation(
+                "User-Agent",
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/110.0.0.0 Safari/537.36");
+        }
+
         foreach (var header in request.Headers)
         {
             client.DefaultRequestHeaders.TryAddWithoutValidation(header.Key, header.Value);
