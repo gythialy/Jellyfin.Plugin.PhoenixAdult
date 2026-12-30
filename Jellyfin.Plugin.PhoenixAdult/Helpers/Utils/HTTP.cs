@@ -62,6 +62,7 @@ namespace PhoenixAdult.Helpers.Utils
 
         private static void Initialize(PluginConfiguration configuration)
         {
+            Clearance = null;
             CloudflareHandler = null;
             CacheHandler = null;
             if (!string.IsNullOrEmpty(configuration.FlareSolverrURL))
@@ -93,25 +94,30 @@ namespace PhoenixAdult.Helpers.Utils
             HttpHandler = CreateHttpHandler(configuration, CookieContainer, Proxy, allowAutoRedirect: true);
             ImageProxyHandler = CreateImageProxyHandler(configuration, CookieContainer);
 
+            HttpMessageHandler transport = HttpHandler;
+            if (CloudflareHandler != null)
+            {
+                CloudflareHandler.InnerHandler = HttpHandler;
+                Clearance = new ClearanceRouter(CloudflareHandler, HttpHandler);
+                transport = Clearance;
+            }
+
             if (!configuration.DisableCaching)
             {
                 Logger.Debug("Caching Enabled");
-                CacheHandler = new InMemoryCacheHandler(HttpHandler, CacheExpirationProvider.CreateSimple(TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(5)));
+
+                // Cache sits outside the clearance handler: a challenge response handed to the
+                // retry that follows a solve never clears (a solver answering in seconds loses
+                // against the ten seconds a 4xx stays cached).
+                CacheHandler = new InMemoryCacheHandler(transport, CacheExpirationProvider.CreateSimple(TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(5)));
+                transport = CacheHandler;
             }
             else
             {
                 Logger.Debug("Caching Disabled");
             }
 
-            if (CloudflareHandler != null)
-            {
-                CloudflareHandler.InnerHandler = CacheHandler != null ? (HttpMessageHandler)CacheHandler : HttpHandler;
-                http = new HttpClient(CloudflareHandler);
-            }
-            else
-            {
-                http = new HttpClient(CacheHandler != null ? (HttpMessageHandler)CacheHandler : HttpHandler);
-            }
+            http = new HttpClient(transport);
 
             // The anonymous image path must see every redirect and never use ClearanceHandler's
             // synchronous response pre-read or independent FlareSolverr fetch path.
@@ -134,13 +140,14 @@ namespace PhoenixAdult.Helpers.Utils
                 // instead of a half-disposed client.
                 oldHttp = http;
                 oldImageClient = imageProxyClient;
-                oldHandlers = new HttpMessageHandler[] { HttpHandler, imageProxyHandler, CacheHandler, CloudflareHandler };
+                oldHandlers = new HttpMessageHandler[] { HttpHandler, imageProxyHandler, CacheHandler, CloudflareHandler, Clearance };
                 http = null;
                 imageProxyClient = null;
                 HttpHandler = null;
                 imageProxyHandler = null;
                 CacheHandler = null;
                 CloudflareHandler = null;
+                Clearance = null;
                 Proxy = null;
                 initialized = false;
             }
@@ -198,6 +205,8 @@ namespace PhoenixAdult.Helpers.Utils
         }
 
         private static ClearanceHandler CloudflareHandler { get; set; }
+
+        private static ClearanceRouter Clearance { get; set; }
 
         private static CookieContainer CookieContainer { get; } = new CookieContainer();
 
@@ -469,10 +478,15 @@ namespace PhoenixAdult.Helpers.Utils
                 using (request)
                 {
                     // Some sites (r18.dev among them) challenge a browser User-Agent, so a caller that
-                    // supplies one gets it sent instead of the default.
+                    // supplies one gets it sent instead of the default, and it must not be swapped
+                    // for the solver's browser agent.
                     if (!hasCallerUserAgent)
                     {
                         request.Headers.TryAddWithoutValidation("User-Agent", GetUserAgent());
+                    }
+                    else
+                    {
+                        request.Options.Set(ClearanceRouter.SkipClearance, true);
                     }
 
                     // Look like a browser navigation: several WAFs (Cloudflare) reject
