@@ -18,6 +18,8 @@ namespace PhoenixAdult.Helpers.Utils
     {
         private const string PathSuffix = "/PhoenixAdult/image?u=";
 
+        private static readonly AsyncLocal<string> RequestOrigin = new AsyncLocal<string>();
+
         /// <summary>
         /// Absolute API root captured at startup.
         /// Empty means no proxy is available (for example the Emby build) and URLs are left unchanged.
@@ -28,6 +30,15 @@ namespace PhoenixAdult.Helpers.Utils
         /// Whether the proxy endpoint is available.
         /// </summary>
         internal static bool IsAvailable => !string.IsNullOrEmpty(BaseUrl);
+
+        /// <summary>
+        /// Record the origin the current request came in on; null clears it.
+        /// </summary>
+        /// <param name="origin">Origin of the incoming request, or null to clear.</param>
+        internal static void SetRequestOrigin(string origin)
+        {
+            RequestOrigin.Value = origin;
+        }
 
         /// <summary>
         /// Whether this URL needs the proxy, i.e. a referer rule matches.
@@ -80,6 +91,23 @@ namespace PhoenixAdult.Helpers.Utils
         }
 
         /// <summary>
+        /// Proxy URL for a remote image entry: the image dialog shows it in the browser and the
+        /// server downloads it after a pick, so inside a request it carries the client's origin.
+        /// </summary>
+        /// <param name="url">Original image URL.</param>
+        /// <returns>The proxy URL, or the original URL when no proxy is needed.</returns>
+        internal static string ForClient(string url)
+        {
+            if (!NeedsProxy(url) || !IsAvailable)
+            {
+                return url;
+            }
+
+            var origin = RequestOrigin.Value;
+            return (string.IsNullOrEmpty(origin) ? BaseUrl : origin).TrimEnd('/') + PathSuffix + Encode(url);
+        }
+
+        /// <summary>
         /// Same-origin proxy URL for the browser.
         /// </summary>
         internal static string ForBrowser(string url)
@@ -94,7 +122,7 @@ namespace PhoenixAdult.Helpers.Utils
         }
 
         /// <summary>
-        /// Rewrite a result set for server-side download, in place.
+        /// Rewrite a result set through the proxy, in place.
         /// </summary>
         internal static List<RemoteImageInfo> WrapForDownload(IEnumerable<RemoteImageInfo> images)
         {
@@ -113,12 +141,12 @@ namespace PhoenixAdult.Helpers.Utils
 
                 if (!string.IsNullOrEmpty(image.Url))
                 {
-                    image.Url = ForDownload(image.Url);
+                    image.Url = ForClient(image.Url);
                 }
 
                 if (!string.IsNullOrEmpty(image.ThumbnailUrl))
                 {
-                    image.ThumbnailUrl = ForDownload(image.ThumbnailUrl);
+                    image.ThumbnailUrl = ForClient(image.ThumbnailUrl);
                 }
 
                 result.Add(image);

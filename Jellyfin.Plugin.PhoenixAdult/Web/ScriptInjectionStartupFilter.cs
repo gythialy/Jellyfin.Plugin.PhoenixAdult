@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using PhoenixAdult.Helpers;
+using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Web
 {
@@ -45,6 +46,10 @@ namespace PhoenixAdult.Web
 
         public async Task InvokeAsync(HttpContext context)
         {
+            // The remote image dialog loads proxy URLs in the browser, so they need the origin
+            // this request came in on instead of the server's loopback address.
+            ImageProxyUrl.SetRequestOrigin($"{context.Request.Scheme}://{context.Request.Host}{context.Request.PathBase}");
+
             if (!ShouldHandle(context))
             {
                 await _next(context).ConfigureAwait(false);
