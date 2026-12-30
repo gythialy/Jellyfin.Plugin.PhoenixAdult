@@ -9171,6 +9171,13 @@
                 "https://javdb.com",
                 "/search?q="
             ]
+        },
+        "256": {
+            "0": [
+                "FC2CMADB",
+                "https://fc2cmadb.com",
+                "/articles/"
+            ]
         }
     },
     "SiteIDList": {
@@ -9415,7 +9422,8 @@
         "252": "SiteGcolle",
         "253": "SiteHeyDouga",
         "254": "NetworkD2Pass",
-        "255": "SiteJavDB"
+        "255": "SiteJavDB",
+        "256": "SiteFC2CMADB"
     },
     "Abbrieviations": {
         "^18og": "18OnlyGirls",
