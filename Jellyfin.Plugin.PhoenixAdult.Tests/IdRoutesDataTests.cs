@@ -127,6 +127,21 @@ public class IdRoutesDataTests
     }
 
     [Fact]
+    public void IdRoutes_DateStyleRoutesCoverCaribbeancomAndPondo()
+    {
+        using var doc = LoadRoutes();
+        var routes = doc.RootElement.GetProperty("Routes").EnumerateArray().ToList();
+
+        var caribbean = routes.Single(o => o.GetProperty("Id").GetString() == "caribbean");
+        Assert.Matches(caribbean.GetProperty("LabelRegex").GetString()!, "062015");
+        Assert.Contains(caribbean.GetProperty("Sites").EnumerateArray(), o => o[0].GetInt32() == 39 && o[1].GetInt32() == 0);
+
+        var pondo = routes.Single(o => o.GetProperty("Id").GetString() == "pondo");
+        Assert.Matches(pondo.GetProperty("LabelRegex").GetString()!, "102722_001");
+        Assert.Contains(pondo.GetProperty("Sites").EnumerateArray(), o => o[0].GetInt32() == 236 && o[1].GetInt32() == 1);
+    }
+
+    [Fact]
     public void IdRoutes_LastRouteIsFallback()
     {
         using var doc = LoadRoutes();
