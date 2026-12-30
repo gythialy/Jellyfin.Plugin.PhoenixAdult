@@ -12,7 +12,7 @@ namespace Jellyfin.Plugin.PhoenixAdult.Tests;
 [Collection(HttpSafetyTestCollection.Name)]
 public class SiteJAVDatabaseTests
 {
-    private const string SearchUrl = "https://www.javdatabase.com/movies/ipx-118/";
+    private const string SearchUrl = "https://www.javdatabase.com/?wpessid=391487&s=IPX-118";
 
     [Fact]
     public async Task Search_SkipsTheHeroCardWithoutTheCodeLink()

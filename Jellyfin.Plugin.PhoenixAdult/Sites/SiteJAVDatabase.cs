@@ -11,6 +11,7 @@ using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Providers;
 using MediaBrowser.Model.Entities;
 using MediaBrowser.Model.Providers;
+using PhoenixAdult.Helpers;
 using PhoenixAdult.Helpers.Utils;
 
 namespace PhoenixAdult.Sites
@@ -18,8 +19,6 @@ namespace PhoenixAdult.Sites
     internal class SiteJavDatabase : IProviderBase
     {
         private const string SiteName = "JAVDatabase";
-
-        private const string BaseUrl = "https://www.javdatabase.com";
 
         private static readonly Dictionary<string, string[]> SceneActorsDb = new Dictionary<string, string[]>
         {
@@ -95,7 +94,7 @@ namespace PhoenixAdult.Sites
                 .Replace("13DSVR-", "DSVR-", StringComparison.OrdinalIgnoreCase)
                 .Replace("3DSVR-", "DSVR-", StringComparison.OrdinalIgnoreCase);
 
-            var searchUrl = $"{BaseUrl}/movies/{searchTitle.Replace(" ", "-").ToLower()}/";
+            var searchUrl = Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum)) + Uri.EscapeDataString(searchTitle);
             var doc = await Fetcher.Html(searchUrl, cancellationToken);
 
             var searchResults = new List<RemoteSearchResult>();
