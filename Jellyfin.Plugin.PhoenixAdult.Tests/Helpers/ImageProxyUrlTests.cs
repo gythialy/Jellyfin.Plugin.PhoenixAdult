@@ -1,3 +1,5 @@
+using MediaBrowser.Model.Entities;
+using MediaBrowser.Model.Providers;
 using PhoenixAdult.Helpers.Utils;
 
 namespace Jellyfin.Plugin.PhoenixAdult.Tests;
@@ -84,6 +86,54 @@ public class ImageProxyUrlTests
         }
         finally
         {
+            ImageProxyUrl.BaseUrl = previous;
+        }
+    }
+
+    [Fact]
+    public void ForClient_UsesTheRequestOriginInsideARequest()
+    {
+        TestInitializer.Init();
+        var previous = ImageProxyUrl.BaseUrl;
+        ImageProxyUrl.BaseUrl = "http://127.0.0.1:8096";
+        try
+        {
+            ImageProxyUrl.SetRequestOrigin("http://192.168.5.10:8096/jellyfin");
+
+            var url = ImageProxyUrl.ForClient(JavbusCover);
+
+            Assert.StartsWith("http://192.168.5.10:8096/jellyfin/PhoenixAdult/image?u=", url);
+
+            ImageProxyUrl.SetRequestOrigin(null);
+            Assert.StartsWith("http://127.0.0.1:8096/PhoenixAdult/image?u=", ImageProxyUrl.ForClient(JavbusCover));
+        }
+        finally
+        {
+            ImageProxyUrl.SetRequestOrigin(null);
+            ImageProxyUrl.BaseUrl = previous;
+        }
+    }
+
+    [Fact]
+    public void WrapForDownload_UsesTheClientOrigin()
+    {
+        TestInitializer.Init();
+        var previous = ImageProxyUrl.BaseUrl;
+        ImageProxyUrl.BaseUrl = "http://127.0.0.1:8096";
+        try
+        {
+            ImageProxyUrl.SetRequestOrigin("http://192.168.5.10:8096");
+
+            var images = ImageProxyUrl.WrapForDownload(new[]
+            {
+                new RemoteImageInfo { Url = JavbusCover, Type = ImageType.Backdrop },
+            });
+
+            Assert.StartsWith("http://192.168.5.10:8096/PhoenixAdult/image?u=", images[0].Url);
+        }
+        finally
+        {
+            ImageProxyUrl.SetRequestOrigin(null);
             ImageProxyUrl.BaseUrl = previous;
         }
     }
