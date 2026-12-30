@@ -74,6 +74,9 @@ namespace PhoenixAdult.Configuration
             this.JAVActorNamingStyle = JAVActorNamingStyle.WesternStyle;
             this.GenresSortingStyle = GenresSortingStyle.Alphabetical;
             this.PreferedActorNameSource = PreferedActorNameSource.LocalDatabase;
+
+            this.EnableActorSubstitution = true;
+            this.ActorRawSubstitutionTable = string.Empty;
         }
 
         public string DatabaseHash { get; set; }
@@ -170,6 +173,16 @@ namespace PhoenixAdult.Configuration
         public GenresSortingStyle GenresSortingStyle { get; set; }
 
         public PreferedActorNameSource PreferedActorNameSource { get; set; }
+
+        /// <summary>
+        /// Gets or sets a value indicating whether the actor name substitution table is applied during name resolution.
+        /// </summary>
+        public bool EnableActorSubstitution { get; set; }
+
+        /// <summary>
+        /// Gets or sets the actor name substitutions, one "original=replacement" rule per line, applied last.
+        /// </summary>
+        public string ActorRawSubstitutionTable { get; set; }
 
 #if __EMBY__
 #else
