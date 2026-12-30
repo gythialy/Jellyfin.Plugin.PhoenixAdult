@@ -235,6 +235,19 @@ namespace PhoenixAdult.Helpers.Utils
             return cookies;
         }
 
+        /// <summary>
+        /// Whether the target page's HTTP status, as reported in <c>solution.status</c>, counts as a
+        /// usable response.
+        /// </summary>
+        /// <param name="status">The status value reported by the solver.</param>
+        /// <returns><c>true</c> for any 2xx and for 304.</returns>
+        /// <remarks>
+        /// TRAWL (a FlareSolverr-compatible server) answers a repeated GET with 304 while still
+        /// filling the response body, so 304 carries the same content as 200.
+        /// </remarks>
+        internal static bool IsSuccessStatus(int status)
+            => (status >= 200 && status < 300) || status == 304;
+
         private static async Task<JObject> GetSolution(string url, CancellationToken cancellationToken)
         {
             if (!IsConfigured)
@@ -361,7 +374,8 @@ namespace PhoenixAdult.Helpers.Utils
             try
             {
                 var result = await SendCommand(flareSolverrUrl, warm, cancellationToken).ConfigureAwait(false);
-                if (result?["solution"]?["status"]?.Value<int>() == 200)
+                var warmupStatus = result?["solution"]?["status"]?.Value<int>();
+                if (warmupStatus.HasValue && IsSuccessStatus(warmupStatus.Value))
                 {
                     WarmedHosts[slot].Add(host);
                 }
@@ -407,7 +421,7 @@ namespace PhoenixAdult.Helpers.Utils
             var solution = (JObject)result?["solution"];
             var httpStatus = solution?["status"]?.Value<int>() ?? 0;
             var response = (string)solution?["response"];
-            if (httpStatus != 200 || string.IsNullOrEmpty(response))
+            if (!IsSuccessStatus(httpStatus) || string.IsNullOrEmpty(response))
             {
                 Logger.Error($"FlareSolverr response status {httpStatus}; response body was not logged.");
                 return null;

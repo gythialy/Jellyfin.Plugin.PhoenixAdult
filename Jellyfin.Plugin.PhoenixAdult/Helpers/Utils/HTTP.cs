@@ -66,6 +66,9 @@ namespace PhoenixAdult.Helpers.Utils
             CacheHandler = null;
             if (!string.IsNullOrEmpty(configuration.FlareSolverrURL))
             {
+                // ClearanceHandler lives in the FlareSolverrSharp package and only reads solution.cookies
+                // (plus the /v1 transport status), never solution.status, so a solver answering 304 needs
+                // no workaround on this path.
                 CloudflareHandler = new ClearanceHandler(configuration.FlareSolverrURL)
                 {
                     MaxTimeout = (int)TimeSpan.FromSeconds(DefaultTimeoutSeconds).TotalMilliseconds,
