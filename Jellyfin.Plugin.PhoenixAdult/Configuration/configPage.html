@@ -284,6 +284,19 @@
                             <option value="NoChange" data-i18n="optionNoChange">As in Source</option>
                         </select>
                     </div>
+                    <div class="checkboxContainer">
+                        <label class="phoenix-check">
+                            <input id="EnableActorSubstitution" name="EnableActorSubstitution" type="checkbox" />
+                            <span data-i18n="enableActorSubstitution">Enable Actor Name Substitution</span>
+                        </label>
+                        <div class="fieldDescription" data-i18n="enableActorSubstitutionHelp">Apply the substitution table below when an actor name is resolved. With an empty table nothing is changed.</div>
+                    </div>
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="ActorRawSubstitutionTable" data-i18n="actorRawSubstitutionTable">Actor Name Substitutions</label>
+                        <textarea class="emby-textarea emby-input" id="ActorRawSubstitutionTable" name="ActorRawSubstitutionTable" rows="3"
+                                  data-i18n-placeholder="actorRawSubstitutionTablePlaceholder" placeholder="Yui Hatano=波多野結衣"></textarea>
+                        <div class="fieldDescription" data-i18n="actorRawSubstitutionTableHelp">One rule per line, format: original=replacement. Applied last, after the built-in name database, so it wins over every other rule.</div>
+                    </div>
                     <div class="selectContainer">
                         <label class="selectLabel" for="JAVActorNamingStyle" data-i18n="javActorNamingStyle">JAV Actor Naming Style</label>
                         <select class="emby-select emby-select-withcolor" id="JAVActorNamingStyle" name="JAVActorNamingStyle">
@@ -370,6 +383,11 @@
                     actorNameSource: '演员名来源',
                     optionLocalDatabase: '本地数据库',
                     optionNoChange: '保持来源原样',
+                    enableActorSubstitution: '启用演员名替换',
+                    enableActorSubstitutionHelp: '解析演员名时套用下面的替换表；表为空时不作任何改动。',
+                    actorRawSubstitutionTable: '演员名替换表',
+                    actorRawSubstitutionTablePlaceholder: 'Yui Hatano=波多野結衣',
+                    actorRawSubstitutionTableHelp: '每行一条，格式为「原名=替换名」。最后套用，优先于内置的名字数据库。',
                     javActorNamingStyle: 'JAV 演员姓名风格',
                     optionWesternStyle: '欧美式（名前姓后）',
                     optionJapaneseStyle: '日式（姓前名后）',
@@ -534,6 +552,8 @@
                     $('#DisableImageSize').prop('disabled', config.DisableImageValidation);
                     $('#DisableAutoIdentify').prop('checked', config.DisableAutoIdentify);
                     $('#PreferedActorNameSource').val(config.PreferedActorNameSource).change();
+                    $('#EnableActorSubstitution').prop('checked', config.EnableActorSubstitution !== false);
+                    $('#ActorRawSubstitutionTable').val(config.ActorRawSubstitutionTable || '');
                     $('#JAVActorNamingStyle').val(config.JAVActorNamingStyle).change();
                     $('#GenresSortingStyle').val(config.GenresSortingStyle).change();
                     Dashboard.hideLoadingMsg();
@@ -571,6 +591,8 @@
                     config.DisableImageSize = $('#DisableImageSize').prop('checked');
                     config.DisableAutoIdentify = $('#DisableAutoIdentify').prop('checked');
                     config.PreferedActorNameSource = $('#PreferedActorNameSource').val();
+                    config.EnableActorSubstitution = $('#EnableActorSubstitution').prop('checked');
+                    config.ActorRawSubstitutionTable = $('#ActorRawSubstitutionTable').val();
                     config.JAVActorNamingStyle = $('#JAVActorNamingStyle').val();
                     config.GenresSortingStyle = $('#GenresSortingStyle').val();
                     ApiClient.updatePluginConfiguration(phoenixAdultConfig.pluginUniqueId, config).then(function (result) {

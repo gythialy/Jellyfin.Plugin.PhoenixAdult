@@ -163,6 +163,49 @@ namespace PhoenixAdult.Helpers
             return newPeoples;
         }
 
+        /// <summary>
+        /// Apply the configured "original=replacement" actor name rules; runs last so a rule wins.
+        /// </summary>
+        /// <param name="actorName">Resolved actor name.</param>
+        /// <returns>The replaced name, or the input when no rule matches.</returns>
+        internal static string ApplyActorSubstitution(string actorName)
+        {
+            if (string.IsNullOrWhiteSpace(actorName))
+            {
+                return actorName;
+            }
+
+            var config = Plugin.Instance?.Configuration;
+            if (config == null || !config.EnableActorSubstitution || string.IsNullOrWhiteSpace(config.ActorRawSubstitutionTable))
+            {
+                return actorName;
+            }
+
+            foreach (var line in config.ActorRawSubstitutionTable.Split('\n'))
+            {
+                var rule = line.Trim();
+                var separator = rule.IndexOf('=');
+                if (separator <= 0)
+                {
+                    continue;
+                }
+
+                var original = rule.Substring(0, separator).Trim();
+                var replacement = rule.Substring(separator + 1).Trim();
+                if (original.Length == 0 || replacement.Length == 0)
+                {
+                    continue;
+                }
+
+                if (string.Equals(actorName.Trim(), original, StringComparison.OrdinalIgnoreCase))
+                {
+                    return replacement;
+                }
+            }
+
+            return actorName;
+        }
+
         private static string ReplaceFromDatabase(string actorName, string[] studios)
         {
             if (string.IsNullOrWhiteSpace(actorName))
@@ -215,7 +258,7 @@ namespace PhoenixAdult.Helpers
 
             if (Database.Actors.ActorsReplace == null)
             {
-                return actorName;
+                return ApplyActorSubstitution(actorName);
             }
 
             newActorName = Database.Actors.ActorsReplace.FirstOrDefault(o => o.Key.Equals(actorName, StringComparison.OrdinalIgnoreCase) || (o.Value != null && o.Value.Contains(actorName, StringComparer.OrdinalIgnoreCase))).Key;
@@ -224,7 +267,8 @@ namespace PhoenixAdult.Helpers
                 actorName = newActorName;
             }
 
-            return actorName;
+            return ApplyActorSubstitution(actorName);
         }
+
     }
 }
