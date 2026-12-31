@@ -2,11 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
-using System.Net.Http;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
-using HtmlAgilityPack;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Providers;
@@ -20,6 +18,8 @@ namespace PhoenixAdult.Sites
 {
     internal class NetworkWowNetwork : IProviderBase
     {
+        private const int MaxSearchPages = 5;
+
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
             var result = new List<RemoteSearchResult>();
@@ -28,92 +28,69 @@ namespace PhoenixAdult.Sites
             // the file name puts the title last, so take its last four words.
             searchTitle = Helper.GetSearchTitle(searchTitle, 4, fromEnd: true);
 
-            string searchUrl = Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum)) + Uri.EscapeDataString(searchTitle);
+            // The theme's path search (/search/<term>/) answers directly; /?s= is blocked by the edge WAF.
+            string searchUrl = string.Format(
+                CultureInfo.InvariantCulture,
+                Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum)),
+                Uri.EscapeDataString(searchTitle));
 
-            // wowgirlsblog.com sits behind a Cloudflare challenge,
-            // so use FlareSolverr when configured.
-            string searchHtml;
-            if (FlareSolverr.IsConfigured)
-            {
-                searchHtml = await FlareSolverr.GetHtml(searchUrl, cancellationToken).ConfigureAwait(false);
-                if (string.IsNullOrEmpty(searchHtml))
-                {
-                    return result;
-                }
-            }
-            else
-            {
-                var httpResult = await HTTP.Request(searchUrl, HttpMethod.Get, cancellationToken);
-                if (!httpResult.IsOK)
-                {
-                    return result;
-                }
-
-                searchHtml = httpResult.Content;
-            }
-
-            var searchResults = HTML.ElementFromString(searchHtml);
+            var searchResults = await Fetcher.Html(searchUrl, cancellationToken).ConfigureAwait(false);
             var pages = new List<string> { searchUrl };
             var pageNodes = searchResults.SelectNodes("//div[@class='pagination']/ul/li/a");
             if (pageNodes != null)
             {
-                pages.AddRange(pageNodes.Select(p => p.GetAttributeValue("href", string.Empty)).Where(p => !string.IsNullOrEmpty(p)));
+                pages.AddRange(pageNodes
+                    .Select(p => p.GetAttributeValue("href", string.Empty))
+                    .Where(p => !string.IsNullOrEmpty(p))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .Take(MaxSearchPages - 1));
             }
+
+            string siteName = Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum));
 
             foreach (var page in pages)
             {
-                if (string.IsNullOrEmpty(page) || !page.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+                if (!page.StartsWith("http", StringComparison.OrdinalIgnoreCase))
                 {
                     continue;
                 }
 
-                // Pagination is protected the same way as the first page.
-                string pageHtml;
-                if (FlareSolverr.IsConfigured)
+                var pageResults = page.Equals(searchUrl, StringComparison.OrdinalIgnoreCase)
+                    ? searchResults
+                    : await Fetcher.Html(page, cancellationToken).ConfigureAwait(false);
+
+                var searchNodes = pageResults.SelectNodes("//main//article[contains(@class,'thumb-block')]");
+                if (searchNodes == null)
                 {
-                    pageHtml = await FlareSolverr.GetHtml(page, cancellationToken).ConfigureAwait(false);
-                }
-                else
-                {
-                    var pageHttp = await HTTP.Request(page, HttpMethod.Get, cancellationToken);
-                    pageHtml = pageHttp.IsOK ? pageHttp.Content : null;
+                    continue;
                 }
 
-                if (!string.IsNullOrEmpty(pageHtml))
+                foreach (var node in searchNodes)
                 {
-                    var pageResults = HTML.ElementFromString(pageHtml);
-                    var searchNodes = pageResults.SelectNodes("//main//article[contains(@class,'thumb-block')]");
-                    if (searchNodes != null)
+                    var linkNode = node.SelectSingleNode(".//a");
+                    if (linkNode == null)
                     {
-                        foreach (var node in searchNodes)
-                        {
-                            string siteName = Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum));
-                            var linkNode = node.SelectSingleNode(".//a");
-                            if (linkNode == null)
-                            {
-                                continue;
-                            }
-
-                            string titleNoFormatting = linkNode.GetAttributeValue("title", string.Empty).Trim();
-                            string curId = Helper.Encode(linkNode.GetAttributeValue("href", string.Empty));
-                            var imgNode = node.SelectSingleNode(".//img");
-                            string imgUrl = imgNode?.GetAttributeValue("data-src", string.Empty) ?? string.Empty;
-                            if (string.IsNullOrEmpty(imgUrl) || imgUrl.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
-                            {
-                                imgUrl = imgNode?.GetAttributeValue("src", string.Empty) ?? string.Empty;
-                            }
-
-                            string image = Helper.Encode(imgUrl);
-
-                            result.Add(new RemoteSearchResult
-                            {
-                                ProviderIds = { { Plugin.Instance.Name, $"{curId}|{image}" } },
-                                Name = $"{titleNoFormatting} [{siteName}]",
-                                ImageUrl = imgUrl,
-                                SearchProviderName = Plugin.Instance.Name,
-                            });
-                        }
+                        continue;
                     }
+
+                    string titleNoFormatting = linkNode.GetAttributeValue("title", string.Empty).Trim();
+                    string curId = Helper.Encode(linkNode.GetAttributeValue("href", string.Empty));
+                    var imgNode = node.SelectSingleNode(".//img");
+                    string imgUrl = imgNode?.GetAttributeValue("data-src", string.Empty) ?? string.Empty;
+                    if (string.IsNullOrEmpty(imgUrl) || imgUrl.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+                    {
+                        imgUrl = imgNode?.GetAttributeValue("src", string.Empty) ?? string.Empty;
+                    }
+
+                    string image = Helper.Encode(imgUrl);
+
+                    result.Add(new RemoteSearchResult
+                    {
+                        ProviderIds = { { Plugin.Instance.Name, $"{curId}|{image}" } },
+                        Name = $"{titleNoFormatting} [{siteName}]",
+                        ImageUrl = imgUrl,
+                        SearchProviderName = Plugin.Instance.Name,
+                    });
                 }
             }
 
@@ -126,30 +103,16 @@ namespace PhoenixAdult.Sites
 
             string[] providerIds = sceneID[0].Split('|');
             string sceneUrl = Helper.Decode(providerIds[0]);
-            if (!sceneUrl.StartsWith("http"))
+            if (!sceneUrl.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
                 sceneUrl = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + sceneUrl;
             }
 
-            // The scene page is protected too, so use FlareSolverr like Search,
-            // otherwise the title, date and actors are all empty.
-            string detailsHtml;
-            if (FlareSolverr.IsConfigured)
-            {
-                detailsHtml = await FlareSolverr.GetHtml(sceneUrl, cancellationToken).ConfigureAwait(false);
-            }
-            else
-            {
-                var httpResult = await HTTP.Request(sceneUrl, HttpMethod.Get, cancellationToken);
-                detailsHtml = httpResult.IsOK ? httpResult.Content : null;
-            }
-
-            if (string.IsNullOrEmpty(detailsHtml))
+            var detailsPageElements = await Fetcher.Html(sceneUrl, cancellationToken).ConfigureAwait(false);
+            if (detailsPageElements.ChildNodes.Count == 0)
             {
                 return result;
             }
-
-            var detailsPageElements = HTML.ElementFromString(detailsHtml);
 
             var movie = (Movie)result.Item;
             movie.ExternalId = sceneUrl;
@@ -164,14 +127,8 @@ namespace PhoenixAdult.Sites
             string tagline = Helper.GetSearchSiteName(SiteKey.FromLegacy(siteNum));
             movie.AddStudio(tagline);
 
-            // Date: prefer the article:published_time meta.
-            var dateNode = detailsPageElements.SelectSingleNode("//meta[@property='article:published_time']/@content");
-            string dateText = dateNode?.GetAttributeValue("content", string.Empty) ?? string.Empty;
-            if (string.IsNullOrEmpty(dateText))
-            {
-                dateText = detailsPageElements.SelectSingleNode("//div[@id='video-date']")?.InnerText.Replace("Date:", string.Empty).Trim() ?? string.Empty;
-            }
-
+            // Date: prefer the article:published_time meta, fall back to meta[itemprop=uploadDate].
+            string dateText = detailsPageElements.SelectSingleText("//meta[@property='article:published_time']/@content");
             if (!string.IsNullOrEmpty(dateText) && DateParser.TryParseInvariant(dateText, out var parsedDate))
             {
                 movie.PremiereDate = parsedDate;
@@ -179,7 +136,6 @@ namespace PhoenixAdult.Sites
             }
             else
             {
-                // Otherwise use meta[itemprop=uploadDate].
                 var uploadDate = detailsPageElements.SelectSingleText("//meta[@itemprop='uploadDate']/@content");
                 var dateMatch = Regex.Match(uploadDate, @"(\d{4}-\d{2}-\d{2})");
                 if (dateMatch.Success && DateParser.TryParseExact(dateMatch.Groups[1].Value, "yyyy-MM-dd") is DateTime uploadDateParsed)
@@ -237,19 +193,8 @@ namespace PhoenixAdult.Sites
                 fallbackImage = string.Empty;
             }
 
-            // The scene page is Cloudflare protected; use FlareSolverr like Search and Update.
-            string sceneHtml;
-            if (FlareSolverr.IsConfigured)
-            {
-                sceneHtml = await FlareSolverr.GetHtml(sceneUrl, cancellationToken).ConfigureAwait(false);
-            }
-            else
-            {
-                var httpResult = await HTTP.Request(sceneUrl, HttpMethod.Get, cancellationToken);
-                sceneHtml = httpResult.IsOK ? httpResult.Content : null;
-            }
-
-            if (string.IsNullOrEmpty(sceneHtml))
+            var detailsPageElements = await Fetcher.Html(sceneUrl, cancellationToken).ConfigureAwait(false);
+            if (detailsPageElements.ChildNodes.Count == 0)
             {
                 // Scene page unavailable: use the cover saved during Search.
                 if (!string.IsNullOrEmpty(fallbackImage))
@@ -259,8 +204,6 @@ namespace PhoenixAdult.Sites
 
                 return images;
             }
-
-            var detailsPageElements = HTML.ElementFromString(sceneHtml);
 
             // NextGen gallery: the original image of an album post.
             var galleryLinks = detailsPageElements.SelectNodes("//div[contains(@class,'ngg-galleryoverview')]//a/@href");
@@ -298,13 +241,7 @@ namespace PhoenixAdult.Sites
             else
             {
                 // Movie post: og:image or the fp-splash data-src.
-                string cover = string.Empty;
-                var ogImage = detailsPageElements.SelectSingleNode("//meta[@property='og:image']/@content");
-                if (ogImage != null)
-                {
-                    cover = ogImage.GetAttributeValue("content", string.Empty);
-                }
-
+                string cover = detailsPageElements.SelectSingleText("//meta[@property='og:image']/@content");
                 if (string.IsNullOrEmpty(cover))
                 {
                     cover = detailsPageElements.SelectSingleNode("//img[contains(@class,'fp-splash')]")?.GetAttributeValue("data-src", string.Empty) ?? string.Empty;

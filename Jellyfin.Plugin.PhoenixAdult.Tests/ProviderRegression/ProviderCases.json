@@ -1099,7 +1099,7 @@
       "source": [
         "PornripsRegressionTests"
       ],
-      "note": "wowgirlsblog.com 受 Cloudflare 保护，经 FlareSolverr 接入后全链路（Search→Update→GetImages）",
+      "note": "wowgirlsblog.com 走主题路径搜索 /search/<term>/（/?s= 被 WAF 403），搜索→详情→图片全链路裸请求可达，FlareSolverr 仅作回退",
       "expectedFirstHint": "WowGirls",
       "chain": true,
       "expectName": true,
