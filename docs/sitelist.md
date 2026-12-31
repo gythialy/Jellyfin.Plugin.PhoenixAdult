@@ -42,10 +42,8 @@ _由 `data/SiteList.json` 生成：218 个网络，2285 个站点条目。_
 + #### Bang | Matching type: *[Enhanced](./manualsearch.md#enhanced-search)*
   <sub>group 1 · `NetworkBang`</sub>
 
-+ #### Bellesa Films | Matching type: *[Enhanced](./manualsearch.md#enhanced-search)*
++ #### Property Sex | Matching type: *[Enhanced](./manualsearch.md#enhanced-search)*
   <sub>group 2 · `Network1service`</sub>
-  - Bellesa House
-  - Property Sex
   - TransAngels
   - FamilyHookups
   - Erito

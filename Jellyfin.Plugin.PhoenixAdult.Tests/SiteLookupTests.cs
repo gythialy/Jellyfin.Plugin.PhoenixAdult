@@ -41,6 +41,31 @@ public class SiteLookupTests
     }
 
     [Fact]
+    public void GetSiteFromTitle_BellesaFilms_UsesTheBellesaHandler()
+    {
+        TestInitializer.Init();
+
+        var (siteNum, siteName) = Helper.GetSiteFromTitle("BellesaFilms.26.12.24.Iris.Leon.Ameena.Green.And.Ophelia.Fae.Christmas.Past.Meets.Presents.XXX.1080p.HEVC.x265.PRT");
+
+        Assert.Equal(new[] { 76, 0 }, siteNum);
+        Assert.Equal("BellesaFilms", siteName);
+    }
+
+    [Fact]
+    public void SiteInfo_Group2_StillResolvesTheProject1SearchUrl()
+    {
+        TestInitializer.Init();
+
+        // Property Sex carries the shared Project1 search URL; the other group 2 sites inherit it.
+        foreach (var site in new[] { 2, 14 })
+        {
+            var info = SiteInfo.From(global::PhoenixAdult.Helpers.Utils.Database.SiteList, SiteKey.FromLegacy(new[] { 2, site }));
+
+            Assert.Equal("https://site-api.project1service.com", info.SearchUrl);
+        }
+    }
+
+    [Fact]
     public void SiteInfo_MissingSite_ReturnsEmptyInsteadOfThrowing()
     {
         TestInitializer.Init();
