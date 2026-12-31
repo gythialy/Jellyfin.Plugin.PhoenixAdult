@@ -148,16 +148,25 @@ namespace PhoenixAdult.Sites
 
             var img = sceneData.SelectSingleText("//meta[@name='twitter:image']/@content");
 
+            // board-image is 16:9 and poster-image is ~2:3; Jellyfin picks the first Primary,
+            // so the landscape board goes first and the poster stays as an alternative.
+            var boardImage = img.Replace("1600x", "1920x", StringComparison.OrdinalIgnoreCase);
+
             result.Add(new RemoteImageInfo
             {
-                Url = img
-                .Replace("board-image", "poster-image", StringComparison.OrdinalIgnoreCase)
-                .Replace("1600x", "640x", StringComparison.OrdinalIgnoreCase),
+                Url = boardImage,
                 Type = ImageType.Primary,
             });
             result.Add(new RemoteImageInfo
             {
-                Url = img.Replace("1600x", "1920x", StringComparison.OrdinalIgnoreCase),
+                Url = img
+                    .Replace("board-image", "poster-image", StringComparison.OrdinalIgnoreCase)
+                    .Replace("1600x", "640x", StringComparison.OrdinalIgnoreCase),
+                Type = ImageType.Primary,
+            });
+            result.Add(new RemoteImageInfo
+            {
+                Url = boardImage,
                 Type = ImageType.Backdrop,
             });
 
