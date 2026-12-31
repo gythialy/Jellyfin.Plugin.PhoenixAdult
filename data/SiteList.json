@@ -99,17 +99,10 @@
             ]
         },
         "2": {
-            "0": [
-                "Bellesa Films",
-                "https://www.bellesafilms.com",
-                "https://site-api.project1service.com"
-            ],
-            "1": [
-                "Bellesa House"
-            ],
             "2": [
                 "Property Sex",
-                "https://www.propertysex.com"
+                "https://www.propertysex.com",
+                "https://site-api.project1service.com"
             ],
             "3": [
                 "TransAngels",
