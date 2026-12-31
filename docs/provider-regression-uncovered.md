@@ -181,14 +181,14 @@
 
 | 站点 | 现象 | 根因 | 修复 |
 |---|---|---|---|
-| `NetworkWowNetwork`（WowGirls） | Search 0 结果 | `wowgirlsblog.com` 整站 Cloudflare 挑战（裸请求 403） | 按 `SiteFemjoy`/`NetworkKink` 既有范式接入 `FlareSolverr.GetHtml`（搜索页 + 翻页）。实测 Challenge solved，全链路通过 |
+| `NetworkWowNetwork`（WowGirls） | Search 0 结果 | 搜索参数 `/?s=` 被边缘 WAF 拦下（403 `Just a moment...`）；站点实际提供 `/search/<term>/` 路径搜索，裸请求 200 | 搜索 URL 改 `data/SiteList.json` 的 `/search/{0}/`（同为 WordPress 模板的 18 Only Girls、AngelsLove 一起改），请求统一走 `Fetcher.Html`（直接请求优先，失败才回退 FlareSolverr），翻页去重并限 5 页 |
 | `SitePornhub` | Update Name 为空 | 场景页用 **POST** 请求 → 站点返回 404 "Page Not Found" | 改 **GET**（Update 与 GetImages 两处）；标题改 `//h1[@class='title']/span`（对齐 TPDB `networkPornhub`） |
 | `SitePornhub` | GetImages 0 张 | `div#player img` 已移除 | 改读 `og:image` / `twitter:image`（对齐 TPDB） |
 | `NetworkReptyle`（Ask Your Mother） | Update Name 为空 | ① 未映射到 `familybundle`（落默认 `reptyle_bundle` 跨站乱匹配）；② 新版游览站页面已无 `window.__INITIAL_STATE__` | ① 按 TPDB `networkTeamskeet2025` 补 `"ask your mother" => "familybundle"`；② Update/GetImages 改从 tours-store ES 取详情 |
 | `SiteJulesJordan` | 日期为空 | 仅当外部传入 `sceneDate` 才设置，页面 `uploadDate` 从未解析 | 解析场景页内嵌 JSON 的 `uploadDate` 兜底 |
 | `SiteJacquieEtMichel` | Update Name 为空 | 上一轮误判：实测场景页 200 且 JSON-LD 正常，此前失败为瞬时网络抖动 | 已恢复严格断言并通过 |
 
-**环境说明**：WowGirls 需要 FlareSolverr：
+**环境说明**：WowGirls 的搜索页 / 详情页裸请求即可取到，只有再被 WAF 拦时才会用到 FlareSolverr（可选）：
 
 ```bash
 docker run -d --name flaresolverr -p 8191:8191 ghcr.io/gythialy/flaresolverr:latest

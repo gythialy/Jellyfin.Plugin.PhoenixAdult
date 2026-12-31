@@ -8069,11 +8069,12 @@
             "0": [
                 "WowGirls",
                 "https://www.wowgirlsblog.com",
-                "/?s="
+                "/search/{0}/"
             ],
             "1": [
                 "18 Only Girls",
-                "https://www.18onlygirlsblog.com"
+                "https://www.18onlygirlsblog.com",
+                "/search/{0}/"
             ],
             "2": [
                 "WowPorn",
@@ -8082,7 +8083,7 @@
             "3": [
                 "AngelsLove",
                 "https://www.angelslove.xxx",
-                "/?s="
+                "/search/{0}/"
             ]
         },
         "124": {
