@@ -29,7 +29,7 @@ public class NetworkCaribbeancomTests
 
         var result = Assert.Single(results);
         Assert.Equal(Title, result.Name);
-        Assert.Equal("https://en.caribbeancom.com/moviepages/062015-904/images/l.jpg", result.ImageUrl);
+        Assert.Equal("https://en.caribbeancom.com/moviepages/062015-904/images/l_l.jpg", result.ImageUrl);
         Assert.Contains(EnglishUrl, handler.Requests);
         Assert.Contains(JapaneseUrl, handler.Requests);
     }

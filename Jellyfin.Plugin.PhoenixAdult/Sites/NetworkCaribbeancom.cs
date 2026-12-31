@@ -208,14 +208,15 @@ namespace PhoenixAdult.Sites
             var sceneData = await Fetcher.Html(sceneURL, cancellationToken).ConfigureAwait(false);
             var movieID = sceneURL.Replace("/index.html", string.Empty, StringComparison.OrdinalIgnoreCase).Split("/").Last();
 
+            // Newer items no longer ship images/l.jpg; the 960x540 l_l.jpg is the poster they do carry.
             result.Add(new RemoteImageInfo
             {
-                Url = Helper.GetSearchBaseURL(siteNum) + $"/moviepages/{movieID}/images/l.jpg",
+                Url = Helper.GetSearchBaseURL(siteNum) + $"/moviepages/{movieID}/images/l_l.jpg",
                 Type = ImageType.Primary,
             });
             result.Add(new RemoteImageInfo
             {
-                Url = Helper.GetSearchBaseURL(siteNum) + $"/moviepages/{movieID}/images/l_l.jpg",
+                Url = Helper.GetSearchBaseURL(siteNum) + $"/moviepages/{movieID}/images/l.jpg",
                 Type = ImageType.Primary,
             });
 
