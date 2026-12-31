@@ -64,7 +64,7 @@ namespace PhoenixAdult.Helpers.Utils
         }
 
         internal static string SanitizeException(Exception exception)
-            => SanitizeText(exception.Message);
+            => SanitizeText(exception?.Message);
 
         internal static string SanitizeText(string text)
         {

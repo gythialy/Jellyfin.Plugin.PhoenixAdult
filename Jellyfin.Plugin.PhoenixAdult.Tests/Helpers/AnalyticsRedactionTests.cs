@@ -58,4 +58,33 @@ public class AnalyticsRedactionTests
             configuration.TokenStorage = string.Empty;
         }
     }
+
+    [Fact]
+    public async Task Send_AcceptsReportWithoutException()
+    {
+        TestInitializer.Init();
+        var configuration = global::PhoenixAdult.Plugin.Instance.Configuration;
+        var previousDisableAnalytics = configuration.DisableAnalytics;
+        var previousEnableDebug = configuration.EnableDebug;
+        configuration.DisableAnalytics = true;
+        configuration.EnableDebug = false;
+        try
+        {
+            await Analytics.Send(new AnalyticsExeption
+            {
+                Request = "https://example.com/image.jpg",
+            }, CancellationToken.None);
+
+            var property = typeof(Analytics).GetProperty("AnalyticsData", BindingFlags.Static | BindingFlags.NonPublic);
+            Assert.NotNull(property);
+            var json = JsonConvert.SerializeObject(property.GetValue(null));
+
+            Assert.Contains("example.com/image.jpg", json);
+        }
+        finally
+        {
+            configuration.DisableAnalytics = previousDisableAnalytics;
+            configuration.EnableDebug = previousEnableDebug;
+        }
+    }
 }
