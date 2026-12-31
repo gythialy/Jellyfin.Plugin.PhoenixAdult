@@ -346,8 +346,10 @@ namespace PhoenixAdult.Providers
 
                     if (result.Item.Genres != null && result.Item.Genres.Any())
                     {
-                        result.Item.Genres = Genres.Cleanup(result.Item.Genres, result.Item.Name, result.People.ToList());
+                        result.Item.Genres = Genres.Cleanup(result.Item.Genres, result.Item.Name, result.People?.ToList());
                     }
+
+                    KeepStoredCastWhenSourceListsNone(result);
 
                     if (!string.IsNullOrEmpty(result.Item.ExternalId))
                     {
@@ -371,6 +373,19 @@ namespace PhoenixAdult.Providers
         /// <summary>
         /// The dialog renders Name and ProductionYear only, so the date is prepended to the display name.
         /// </summary>
+        /// <summary>
+        /// Jellyfin clears the item's cast when the result carries an empty people list; null leaves
+        /// the stored cast alone (sources whose page lists none, e.g. JavDB 演員 N/A).
+        /// </summary>
+        /// <param name="result">Metadata result being returned.</param>
+        internal static void KeepStoredCastWhenSourceListsNone(MetadataResult<Movie> result)
+        {
+            if (result.People != null && !result.People.Any())
+            {
+                result.People = null;
+            }
+        }
+
         /// <summary>
         /// Prefix each dialog result with its source site; the stored title is unaffected.
         /// </summary>

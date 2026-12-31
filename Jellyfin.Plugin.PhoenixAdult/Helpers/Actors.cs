@@ -269,6 +269,5 @@ namespace PhoenixAdult.Helpers
 
             return ApplyActorSubstitution(actorName);
         }
-
     }
 }
