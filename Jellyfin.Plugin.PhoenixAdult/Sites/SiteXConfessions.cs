@@ -137,9 +137,9 @@ namespace PhoenixAdult.Sites
                     {
                         images.Add(new RemoteImageInfo { Url = ((string)detailsPageElements["poster_picture"]).Split('?')[0], Type = ImageType.Primary });
                     }
-                    else if (detailsPageElements["banner_image_mobile"] != null)
+                    else if (detailsPageElements.SelectToken("banner_image_mobile") is JToken bannerImage)
                     {
-                        images.Add(new RemoteImageInfo { Url = ((string)detailsPageElements["banner_image_mobile"]).Split('?')[0], Type = ImageType.Primary });
+                        images.Add(new RemoteImageInfo { Url = ((string)bannerImage).Split('?')[0], Type = ImageType.Primary });
                     }
 
                     foreach (var photo in detailsPageElements["album"])
