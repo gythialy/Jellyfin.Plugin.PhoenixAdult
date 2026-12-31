@@ -39,7 +39,7 @@ namespace PhoenixAdult.Sites
                 return result;
             }
 
-            foreach (JObject searchResult in searchData["results"].First["hits"])
+            foreach (JObject searchResult in NetworkGammaEnt.GetHits(searchData))
             {
                 string sceneID = (string)searchResult["clip_id"];
                 var res = new RemoteSearchResult
@@ -93,12 +93,11 @@ namespace PhoenixAdult.Sites
 
             var url = $"{Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum))}?x-algolia-application-id=TSMKFA364Q&x-algolia-api-key={apiKEY}";
             var sceneData = await NetworkGammaEnt.GetDataFromAPI(url, "all_scenes", Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)), $"filters=clip_id={sceneID[0]}", cancellationToken).ConfigureAwait(false);
+            sceneData = NetworkGammaEnt.GetFirstHit(sceneData);
             if (sceneData == null)
             {
                 return result;
             }
-
-            sceneData = (JObject)sceneData["results"].First["hits"].First;
 
             var movie = (Movie)result.Item;
             movie.ExternalId = Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)) + $"/en/video/0/{sceneID[0]}/";
@@ -172,12 +171,11 @@ namespace PhoenixAdult.Sites
 
             var url = $"{Helper.GetSearchSearchURL(SiteKey.FromLegacy(siteNum))}?x-algolia-application-id=TSMKFA364Q&x-algolia-api-key={apiKEY}";
             var sceneData = await NetworkGammaEnt.GetDataFromAPI(url, "all_scenes", Helper.GetSearchBaseURL(SiteKey.FromLegacy(siteNum)), $"filters=clip_id={sceneID[0]}", cancellationToken).ConfigureAwait(false);
+            sceneData = NetworkGammaEnt.GetFirstHit(sceneData);
             if (sceneData == null)
             {
                 return result;
             }
-
-            sceneData = (JObject)sceneData["results"].First["hits"].First;
 
             if (sceneData.ContainsKey("pictures") && sceneData["pictures"] is JObject dogfartScenePics)
             {
