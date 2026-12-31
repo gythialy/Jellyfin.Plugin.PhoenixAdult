@@ -38,8 +38,6 @@ namespace PhoenixAdult.Sites
                 return result;
             }
 
-            Logger.Info($"[NetworkGammaEntOther] Search called. apiKey: {apiKey}");
-
             foreach (var sceneType in new[] { "scenes", "movies" })
             {
                 string url = $"{Helper.GetSearchSearchURL(siteNum)}?x-algolia-application-id=TSMKFA364Q&x-algolia-api-key={apiKey}";
