@@ -1,7 +1,9 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Net;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using HtmlAgilityPack;
@@ -10,6 +12,17 @@ namespace PhoenixAdult.Helpers.Utils
 {
     internal static class HTML
     {
+        /// <summary>Charset declared in a meta tag, e.g. <c>&lt;meta charset="euc-jp"&gt;</c>.</summary>
+        private static readonly Regex MetaCharsetRegex = new Regex(
+            @"<meta[^>]+charset\s*=\s*[""']?\s*([A-Za-z0-9_\-]+)",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+        static HTML()
+        {
+            // EUC-JP and Shift_JIS pages are not in the default encoding set.
+            Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+        }
+
         // Only the Fetcher facade calls this; sites go through Fetcher.Html.
         internal static async Task<HtmlNode> ElementFromURL(string url, CancellationToken cancellationToken, IDictionary<string, string> headers = null, IDictionary<string, string> cookies = null, params HttpStatusCode[] additionalSuccessStatusCodes)
             => (await ElementFromURLWithStatus(url, cancellationToken, headers, cookies, additionalSuccessStatusCodes).ConfigureAwait(false)).Html;
@@ -42,13 +55,10 @@ namespace PhoenixAdult.Helpers.Utils
 
         public static HtmlNode ElementFromString(string data)
         {
-            HtmlNode html;
-            using (var stream = new MemoryStream(Encoding.UTF8.GetBytes(data)))
-            {
-                html = ElementFromStream(stream);
-            }
+            var html = new HtmlDocument();
+            html.LoadHtml(data);
 
-            return html;
+            return html.DocumentNode;
         }
 
         public static HtmlNode ElementFromStream(Stream data)
@@ -58,8 +68,21 @@ namespace PhoenixAdult.Helpers.Utils
                 return new HtmlDocument().DocumentNode;
             }
 
+            using var buffer = new MemoryStream();
+            data.CopyTo(buffer);
+            var bytes = buffer.ToArray();
+
             var html = new HtmlDocument();
-            html.Load(data);
+            using var source = new MemoryStream(bytes);
+            var encoding = DetectCharset(bytes);
+            if (encoding == null)
+            {
+                html.Load(source);
+            }
+            else
+            {
+                html.Load(source, encoding);
+            }
 
             return html.DocumentNode;
         }
@@ -74,6 +97,27 @@ namespace PhoenixAdult.Helpers.Utils
             var doc = new HtmlDocument();
             doc.LoadHtml(html);
             return System.Net.WebUtility.HtmlDecode(doc.DocumentNode.InnerText);
+        }
+
+        // HtmlAgilityPack decodes the stream as UTF-8 and ignores the meta charset, so page bytes of
+        // encodings such as EUC-JP come out garbled; the declared charset is read here instead.
+        private static Encoding DetectCharset(byte[] bytes)
+        {
+            var head = Encoding.ASCII.GetString(bytes, 0, Math.Min(bytes.Length, 4096));
+            var match = MetaCharsetRegex.Match(head);
+            if (!match.Success)
+            {
+                return null;
+            }
+
+            try
+            {
+                return Encoding.GetEncoding(match.Groups[1].Value);
+            }
+            catch (ArgumentException)
+            {
+                return null;
+            }
         }
     }
 }
