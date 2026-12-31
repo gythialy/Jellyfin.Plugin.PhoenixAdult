@@ -71,6 +71,28 @@ public class NetworkCaribbeancomTests
         Assert.True(string.IsNullOrEmpty(result.Item.Overview));
     }
 
+    [Fact]
+    public async Task Update_EucJpPage_DecodesDescriptionAndSplitsSharedActresses()
+    {
+        const string EnHtml = "<html><head><title>t</title></head><body><div class=\"heading\"><h1>Punishment Creampie Harem Christmas</h1></div><ul><li class=\"movie-detail__spec\"><span class=\"spec-title\">Starring:</span><span class=\"spec-content\"><a class=\"spec__tag\" href=\"/eng/search_act/7742/1.html\"><span itemprop=\"name\">Kurumi Kokoro Rui Miura</span></a></span></li></ul></body></html>";
+        const string JpHtml = "<html><head><meta http-equiv=\"Content-Type\" content=\"text/html; charset=euc-jp\"></head><body><h1>お仕置き中出しハーレムクリスマス 小衣くるみ 三浦るい</h1><p itemprop=\"description\">メリークリスマス！小衣くるみちゃんと三浦るいの共演作です。</p><ul><li class=\"movie-spec\"><span class=\"spec-title\">出演</span><span class=\"spec-content\"><a class=\"spec__tag\" itemprop=\"actor\" href=\"/search/a/1.html\"><span itemprop=\"name\">小衣くるみ</span></a><a class=\"spec__tag\" itemprop=\"actor\" href=\"/search/b/1.html\"><span itemprop=\"name\">三浦るい</span></a></span></li></ul></body></html>";
+        using var handler = new BytesHandler(new Dictionary<string, byte[]>
+        {
+            [EnglishUrl] = Encoding.UTF8.GetBytes(EnHtml),
+            [JapaneseUrl] = Encoding.GetEncoding("euc-jp").GetBytes(JpHtml),
+        });
+        using var client = new HttpClientTestScope(handler);
+        var provider = new NetworkCaribbeancom();
+
+        var result = await provider.Update(
+            new[] { 39, 0 },
+            new[] { Helper.Encode("/eng/moviepages/062015-904/index.html") },
+            CancellationToken.None);
+
+        Assert.Equal("メリークリスマス！小衣くるみちゃんと三浦るいの共演作です。", result.Item.Overview);
+        Assert.Equal(new[] { "小衣くるみ", "三浦るい" }, result.People.Select(o => o.Name));
+    }
+
     private static FixtureHandler PageHandler() => new(new Dictionary<string, FixtureResponse>
     {
         [EnglishUrl] = new FixtureResponse(HttpStatusCode.OK, LoadFixture("NetworkCaribbeancomEn.html"), "text/html"),
@@ -111,6 +133,23 @@ public class NetworkCaribbeancomTests
                 Content = new StringContent(fixture.Body, Encoding.UTF8, fixture.ContentType),
                 RequestMessage = request,
             };
+            return Task.FromResult(response);
+        }
+    }
+
+    private sealed class BytesHandler : HttpMessageHandler
+    {
+        private readonly Dictionary<string, byte[]> pages;
+
+        public BytesHandler(Dictionary<string, byte[]> pages) => this.pages = pages;
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var url = request.RequestUri!.AbsoluteUri;
+            var response = pages.TryGetValue(url, out var body)
+                ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(body) }
+                : new HttpResponseMessage(HttpStatusCode.NotFound) { Content = new StringContent(string.Empty) };
+            response.RequestMessage = request;
             return Task.FromResult(response);
         }
     }

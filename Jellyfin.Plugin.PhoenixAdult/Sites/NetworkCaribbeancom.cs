@@ -11,6 +11,7 @@ using MediaBrowser.Controller.Providers;
 using MediaBrowser.Model.Entities;
 using MediaBrowser.Model.Providers;
 using PhoenixAdult.Configuration;
+using HtmlAgilityPack;
 using PhoenixAdult.Helpers;
 using PhoenixAdult.Helpers.Utils;
 
@@ -124,17 +125,21 @@ namespace PhoenixAdult.Sites
 
             result.Item.Name = sceneData.SelectSingleText("//div[contains(@class, 'heading')]//h1");
             result.Item.Overview = sceneData.SelectSingleText("//p[@itemprop='description']");
-            if (string.IsNullOrEmpty(result.Item.Overview))
+
+            // The English page no longer carries the description and lists one performer when
+            // several actresses share an entry; the Japanese page keeps both per title entry.
+            HtmlNode japaneseData = null;
+            var japaneseUrl = ToJapaneseUrl(sceneURL);
+            if (!string.IsNullOrEmpty(japaneseUrl))
             {
-                // The English page no longer carries the description; the Japanese page still does.
-                var descriptionUrl = ToJapaneseUrl(sceneURL);
-                if (!string.IsNullOrEmpty(descriptionUrl))
+                japaneseData = await Fetcher.Html(japaneseUrl, cancellationToken).ConfigureAwait(false);
+                if (string.IsNullOrEmpty(result.Item.Overview))
                 {
-                    var japaneseData = await Fetcher.Html(descriptionUrl, cancellationToken).ConfigureAwait(false);
                     result.Item.Overview = japaneseData.SelectSingleText("//p[@itemprop='description']");
                 }
             }
 
+            var actors = new List<string>();
             var movieSpecNodes = sceneData.SelectNodesSafe("//li[@class='movie-spec' or @class='movie-detail__spec']");
             foreach (var movieSpec in movieSpecNodes)
             {
@@ -175,16 +180,34 @@ namespace PhoenixAdult.Sites
                                     break;
                             }
 
-                            var actor = new PersonInfo
+                            if (!actors.Contains(actorName))
                             {
-                                Name = actorName,
-                            };
-
-                            result.AddPerson(actor);
+                                actors.Add(actorName);
+                            }
                         }
 
                         break;
                 }
+            }
+
+            if (japaneseData != null)
+            {
+                var japaneseActors = japaneseData.SelectNodesSafe("//li[contains(@class, 'movie-spec')]")
+                    .Where(o => o.SelectSingleText(".//span[@class='spec-title']").Trim() == "出演")
+                    .SelectMany(o => o.SelectNodesSafe(".//a[@itemprop='actor']//span[@itemprop='name']"))
+                    .Select(o => o.InnerText.Trim())
+                    .Where(o => !string.IsNullOrEmpty(o))
+                    .Distinct(StringComparer.Ordinal)
+                    .ToList();
+                if (japaneseActors.Count > 0)
+                {
+                    actors = japaneseActors;
+                }
+            }
+
+            foreach (var actor in actors)
+            {
+                result.AddPerson(new PersonInfo { Name = actor });
             }
 
             return result;
