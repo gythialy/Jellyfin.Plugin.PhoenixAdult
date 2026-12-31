@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
 using MediaBrowser.Controller.Entities;
@@ -182,33 +183,8 @@ namespace PhoenixAdult.Sites
 
             var sceneData = await Fetcher.Html(sceneURL, cancellationToken, Headers, cookies).ConfigureAwait(false);
 
-            var photoLink = sceneData.SelectNodesSafe("//a[i[@class='icon-camera']]")[0];
-            var photoPageURL = $"https://nubiles-porn.com{photoLink.Attributes["href"].Value}";
-            Logger.Debug($"Getting posters: {photoPageURL}");
-            var photoPage = await Fetcher.Html(photoPageURL, cancellationToken, Headers, cookies).ConfigureAwait(false);
-            var sceneImages = photoPage.SelectNodesSafe("//div[@class='img-wrapper']//source[1]");
-            foreach (var sceneImage in sceneImages)
-            {
-                var posterURL = sceneImage.Attributes["src"]?.Value;
-                if (string.IsNullOrEmpty(posterURL))
-                {
-                    posterURL = sceneImage.Attributes["srcset"].Value;
-                }
-
-                Logger.Debug($"Found poster: {posterURL}");
-                result.Add(new RemoteImageInfo
-                {
-                    Url = $"https:{posterURL}",
-                    Type = ImageType.Backdrop,
-                });
-                result.Add(new RemoteImageInfo
-                {
-                    Url = $"https:{posterURL}",
-                    Type = ImageType.Primary,
-                });
-            }
-
-            var poster = sceneData.SelectSingleText("//video/@poster");
+            // The poster carries a signed query string; HAP hands it over with &amp; still encoded.
+            var poster = WebUtility.HtmlDecode(sceneData.SelectSingleText("//video/@poster"));
             if (!string.IsNullOrEmpty(poster))
             {
                 result.Add(new RemoteImageInfo
@@ -220,6 +196,44 @@ namespace PhoenixAdult.Sites
                 {
                     Url = poster,
                     Type = ImageType.Backdrop,
+                });
+            }
+
+            // The gallery lives on the scene's own host, not on a shared one.
+            var photoHref = sceneData.SelectSingleText("//a[i[@class='icon-camera']]/@href");
+            if (string.IsNullOrEmpty(photoHref))
+            {
+                return result;
+            }
+
+            var photoPageURL = new Uri(new Uri(sceneURL), photoHref).ToString();
+            Logger.Debug($"Getting posters: {photoPageURL}");
+            var photoPage = await Fetcher.Html(photoPageURL, cancellationToken, Headers, cookies).ConfigureAwait(false);
+            var sceneImages = photoPage.SelectNodesSafe("//div[@class='img-wrapper']//img");
+            foreach (var sceneImage in sceneImages)
+            {
+                var photoURL = WebUtility.HtmlDecode(sceneImage.GetAttributeValue("src", string.Empty)).Trim();
+                if (photoURL.StartsWith("//", StringComparison.Ordinal))
+                {
+                    photoURL = $"https:{photoURL}";
+                }
+
+                // Lazy-loaded cards keep a data: placeholder; only real photo URLs are usable.
+                if (!photoURL.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                Logger.Debug($"Found poster: {photoURL}");
+                result.Add(new RemoteImageInfo
+                {
+                    Url = photoURL,
+                    Type = ImageType.Backdrop,
+                });
+                result.Add(new RemoteImageInfo
+                {
+                    Url = photoURL,
+                    Type = ImageType.Primary,
                 });
             }
 
