@@ -58,7 +58,7 @@ namespace PhoenixAdult.Sites
                 if (http.IsOK)
                 {
                     var regEx = Regex.Match(http.Content, "\"apiKey\":\"(.*?)\"");
-                    if (regEx.Groups.Count > 0)
+                    if (regEx.Success)
                     {
                         result = regEx.Groups[1].Value;
                     }
@@ -74,7 +74,7 @@ namespace PhoenixAdult.Sites
                         if (http.IsOK)
                         {
                             var regExFallback = Regex.Match(http.Content, "\"apiKey\":\"(.*?)\"");
-                            if (regExFallback.Groups.Count > 0)
+                            if (regExFallback.Success)
                             {
                                 result = regExFallback.Groups[1].Value;
                             }
@@ -117,6 +117,25 @@ namespace PhoenixAdult.Sites
 
             return json;
         }
+
+        /// <summary>
+        /// Hits of the single Algolia query in the response; empty when the query matched nothing.
+        /// JToken.First returns null on an empty array, so indexing it blindly throws.
+        /// </summary>
+        /// <param name="response">Parsed Algolia response, may be null.</param>
+        /// <returns>The hits, never null.</returns>
+        internal static IReadOnlyList<JObject> GetHits(JObject response)
+        {
+            var results = response?["results"] as JArray;
+            var hits = (results?.Count > 0 ? results[0]["hits"] : null) as JArray;
+            return hits?.OfType<JObject>().ToList() ?? new List<JObject>();
+        }
+
+        /// <summary>First hit of the Algolia response, or null when there is none.</summary>
+        /// <param name="response">Parsed Algolia response, may be null.</param>
+        /// <returns>The hit, or null.</returns>
+        internal static JObject GetFirstHit(JObject response)
+            => GetHits(response).FirstOrDefault();
 
         public async Task<List<RemoteSearchResult>> Search(int[] siteNum, string searchTitle, DateTime? searchDate, CancellationToken cancellationToken)
         {
@@ -166,7 +185,7 @@ namespace PhoenixAdult.Sites
                     return result;
                 }
 
-                foreach (JObject searchResult in searchResults["results"].First["hits"])
+                foreach (JObject searchResult in GetHits(searchResults))
                 {
                     string sceneID,
                         sceneName = (string)searchResult["title"],
@@ -249,12 +268,11 @@ namespace PhoenixAdult.Sites
                    sceneType = sceneID[1] == "scenes" ? "clip_id" : "movie_id",
                    url = $"{Helper.GetSearchSearchURL(siteNum)}?x-algolia-application-id=TSMKFA364Q&x-algolia-api-key={apiKEY}";
             var sceneData = await GetDataFromAPI(url, $"all_{sceneID[1]}", Helper.GetSearchBaseURL(new[] { siteNum[0], 0 }), $"filters={sceneType}={sceneID[0]}", cancellationToken).ConfigureAwait(false);
+            sceneData = GetFirstHit(sceneData);
             if (sceneData == null)
             {
                 return result;
             }
-
-            sceneData = (JObject)sceneData["results"].First["hits"].First;
 
             string domain = new Uri(Helper.GetSearchBaseURL(siteNum)).Host,
                 sceneTypeURL = sceneID[1] == "scenes" ? "video" : "movie";
@@ -319,9 +337,9 @@ namespace PhoenixAdult.Sites
                        actorPhotoURL = string.Empty;
 
                 var data = await GetDataFromAPI(url, "all_actors", Helper.GetSearchBaseURL(siteNum), $"filters=actor_id={actorLink["actor_id"]}", cancellationToken).ConfigureAwait(false);
-                if (data != null)
+                var actorData = GetFirstHit(data);
+                if (actorData != null)
                 {
-                    var actorData = data["results"].First["hits"].First;
                     if (actorData["pictures"] != null)
                     {
                         actorPhotoURL = (string)actorData["pictures"].Last;
@@ -357,12 +375,11 @@ namespace PhoenixAdult.Sites
                    sceneType = sceneID[1] == "scenes" ? "clip_id" : "movie_id",
                    url = $"{Helper.GetSearchSearchURL(siteNum)}?x-algolia-application-id=TSMKFA364Q&x-algolia-api-key={apiKEY}";
             var sceneData = await GetDataFromAPI(url, $"all_{sceneID[1]}", Helper.GetSearchBaseURL(new[] { siteNum[0], 0 }), $"filters={sceneType}={sceneID[0]}", cancellationToken).ConfigureAwait(false);
+            sceneData = GetFirstHit(sceneData);
             if (sceneData == null)
             {
                 return result;
             }
-
-            sceneData = (JObject)sceneData["results"].First["hits"].First;
 
             var ignore = false;
             string imageURL;
@@ -511,7 +528,7 @@ namespace PhoenixAdult.Sites
             }
 
             var pictures = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            foreach (JObject hit in data["results"].First["hits"])
+            foreach (JObject hit in GetHits(data))
             {
                 var movieID = (string)hit["movie_id"];
                 if (string.IsNullOrEmpty(movieID) || pictures.ContainsKey(movieID) || hit["pictures"] is not JObject scenePictures)
