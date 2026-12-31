@@ -56,7 +56,7 @@ namespace PhoenixAdult.Helpers.Utils
             {
                 await Task.WhenAll(tasks).ConfigureAwait(false);
             }
-            catch (Exception e)
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
                 Logger.Error($"GetImagesSizeAndValidate error: \"{e}\"");
 
@@ -64,6 +64,7 @@ namespace PhoenixAdult.Helpers.Utils
                     new AnalyticsExeption
                     {
                         Request = string.Join(" | ", cleanImages.Select(o => o.Url)),
+                        Exception = e,
                     }, cancellationToken).ConfigureAwait(false);
             }
             finally

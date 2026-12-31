@@ -61,7 +61,7 @@ namespace PhoenixAdult.Helpers.Utils
                 Error = new ErrorStructure
                 {
                     Name = LogRedaction.SanitizeException(exception.Exception),
-                    Text = LogRedaction.SanitizeText(exception.Exception.StackTrace),
+                    Text = LogRedaction.SanitizeText(exception.Exception?.StackTrace),
                 },
             };
 
